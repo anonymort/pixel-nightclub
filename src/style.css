@@ -1981,3 +1981,44 @@ body,
     0 0 40px rgba(157, 78, 221, 0.6);
   line-height: 1.05;
 }
+
+/* ---------- Closing time house lights (MAT-833) ---------- */
+.vp-lights-up {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at 50% 30%, #fff8e8 0%, #f3e6cf 70%, #e6d6bb 100%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 39;
+  mix-blend-mode: screen;
+  transition: opacity 0.4s linear;
+}
+
+/* ---------- Persistent progress (MAT-825) ---------- */
+.vp-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.vp-progress-title {
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.vp-progress-summary {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+
+.vp-danger-btn {
+  border-color: rgba(255, 120, 140, 0.5);
+}
