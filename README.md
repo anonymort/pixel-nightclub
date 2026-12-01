@@ -19,8 +19,9 @@ A smooth 60 FPS web-based 3D first-person nightclub simulation built with **Vite
   - Start heated nightlife arguments (`X`) or throw costumed 1st-person punches (`C`) and hold guard (`Space`) with kinetic spark rings (strictly zero blood/gore).
   - Brawling indoors triggers security whistles and a cinematic **Bouncer Ejection** onto the sidewalk (with a 20s club re-entry lockout), while street brawls continue to **Knockout** — sending rivals into a comical orbiting-stars slump or triggering a **severe-inebriation-style Player KO** dizzy slump with **"Shake It Off"** recovery.
 - **Night Progression Loop & HUD**
-  - **Dynamic Night Clock** (`11:00 PM DOORS` → `1:30 AM PEAK HOUR` → `3:30 AM AFTER HOURS`), collapsible **Night Bucket List / Stamp Card** (`B`) tracking 10 nightlife milestones & all 7 zones, and a live **2-Floor Club Map & Zone Directory** (`Tab`).
+  - **Dynamic Night Clock** (`11:00 PM DOORS` → `1:30 AM PEAK HOUR` → `3:00 AM LAST CALL` → `3:30 AM CLOSING TIME`, when the house lights come up and a **Closing Time** recap ends the night), collapsible **Night Bucket List / Stamp Card** (`B`) tracking 10 nightlife milestones & all 7 zones, and a live **2-Floor Club Map & Zone Directory** (`Tab`).
   - Voluntary **Bus Shelter Night Recap** or **10/10 Bouncer Kickout** with instant in-game **Play Again** reset (no page reload required).
+  - **Saved progress**: nights played, endings seen, every stamp and zone ever earned, costumes worn, the secret bonus track and the arcade best are kept in a versioned local save. Tonight's stamps still start fresh. The Pause Menu shows your record and has **Export Save**, **Import Save** and **Reset Progress** (settings are kept).
 - **69 Autonomous NPCs with Grounded Contact Shadows & Non-Collision Physics**
   - Per-bone merged avatars, single-draw-call contact shadows, spatial-grid separation, crowd hands-up buildups & synchronized drop jumps, partner dancing (`V`), flirt & romance paths, and club brawls broken up by Security.
 - **5 Night Costumes, 3D Paparazzi Polaroids & 4-Frame Photo Booth Strips**
