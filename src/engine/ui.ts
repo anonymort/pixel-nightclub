@@ -1295,6 +1295,19 @@ export class ClubUI {
     }
   }
 
+  /** Sync the pause-menu volume slider to a value restored from saved settings. */
+  setVolumeValue(volume: number): void {
+    const slider = this.root.querySelector('#vp-vol-slider') as HTMLInputElement | null;
+    if (slider) slider.value = String(volume);
+  }
+
+  /** Sync the pause-menu sensitivity slider and label to a restored value. */
+  setSensitivityValue(sensitivity: number): void {
+    const slider = this.root.querySelector('#vp-sens-slider') as HTMLInputElement | null;
+    if (slider) slider.value = String(sensitivity);
+    this.sensValEl.textContent = `${sensitivity.toFixed(1)}×`;
+  }
+
   setMutedState(muted: boolean): void {
     this.muteBadgeEl.textContent = muted ? 'Muted' : 'Audio On';
     this.muteBtnEl.textContent = muted ? 'Unmute Audio (M)' : 'Mute Audio (M)';

@@ -8,6 +8,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createTextureLibrary } from './engine/textures';
 import { PlayerController } from './engine/player';
 import { ClubUI } from './engine/ui';
+import { getBrowserStorage, loadSettings, saveSettings } from './engine/settings';
 import { PaparazziStudio, type PaparazziSnapshot } from './engine/paparazzi';
 import { createIntoxicationPass } from './engine/intoxicationPass';
 import { PLAYER_RADIUS, PLAYER_SPAWN } from './config/layout';
@@ -1104,13 +1105,20 @@ function bootstrap(): void {
     }
   };
 
-  const toggleQuality = (): boolean => {
-    highQuality = !highQuality;
+  const settingsStorage = getBrowserStorage();
+
+  const applyQuality = (high: boolean): void => {
+    highQuality = high;
     bloomPass.enabled = highQuality;
     const pr = highQuality ? Math.min(window.devicePixelRatio || 1, 1.75) : 1;
     renderer.setPixelRatio(pr);
     composer.setPixelRatio(pr);
     ui.setQualityState(highQuality);
+  };
+
+  const toggleQuality = (): boolean => {
+    applyQuality(!highQuality);
+    saveSettings(settingsStorage, { highQuality });
     ui.showToast(
       highQuality ? 'Graphics: High (Neon Bloom On)' : 'Graphics: Performance (Bloom Off)',
       3200
@@ -1124,17 +1132,29 @@ function bootstrap(): void {
       setPauseState(false);
       player.requestPointerLock();
     },
-    onToggleMute: () => audio.toggleMute(),
-    onVolumeChange: (v) => audio.setVolume(v),
-    onSensitivityChange: (s) => player.setMouseSensitivity(s),
+    onToggleMute: () => {
+      const muted = audio.toggleMute();
+      saveSettings(settingsStorage, { muted });
+      return muted;
+    },
+    onVolumeChange: (v) => {
+      audio.setVolume(v);
+      saveSettings(settingsStorage, { volume: audio.state.volume });
+    },
+    onSensitivityChange: (s) => {
+      player.setMouseSensitivity(s);
+      saveSettings(settingsStorage, { mouseSensitivity: player.getMouseSensitivity() });
+    },
     onToggleInvertY: () => {
       const next = !player.getInvertY();
       player.setInvertY(next);
+      saveSettings(settingsStorage, { invertY: next });
       return next;
     },
     onToggleComfortMode: () => {
       const next = !player.getComfortMode();
       player.setComfortMode(next);
+      saveSettings(settingsStorage, { comfortMode: next });
       ui.showToast(
         next ? 'Comfort Mode: ON (Reduced motion & sway)' : 'Comfort Mode: OFF',
         3000
@@ -1184,7 +1204,26 @@ function bootstrap(): void {
     },
   });
 
-  // Sync initial comfort mode (respecting prefers-reduced-motion)
+  // Restore saved settings. Anything never changed keeps its default, so Comfort Mode
+  // still follows prefers-reduced-motion until the player picks explicitly.
+  const savedSettings = loadSettings(settingsStorage);
+  if (savedSettings.volume !== undefined) audio.setVolume(savedSettings.volume);
+  if (savedSettings.muted !== undefined) audio.setMuted(savedSettings.muted);
+  if (savedSettings.mouseSensitivity !== undefined) {
+    player.setMouseSensitivity(savedSettings.mouseSensitivity);
+  }
+  if (savedSettings.invertY !== undefined) player.setInvertY(savedSettings.invertY);
+  if (savedSettings.comfortMode !== undefined) player.setComfortMode(savedSettings.comfortMode);
+  if (savedSettings.highQuality !== undefined && savedSettings.highQuality !== highQuality) {
+    applyQuality(savedSettings.highQuality);
+  }
+
+  // Sync pause-menu controls to the live state (saved or default)
+  ui.setVolumeValue(audio.state.volume);
+  ui.setSensitivityValue(player.getMouseSensitivity());
+  ui.setInvertYState(player.getInvertY());
+  ui.setMutedState(audio.state.muted);
+  ui.setQualityState(highQuality);
   ui.setComfortModeState(player.getComfortMode());
 
   // Global hotkeys (strictly ignoring OS meta/ctrl/alt shortcuts!)
@@ -1236,6 +1275,7 @@ function bootstrap(): void {
 
     if (e.code === 'KeyM') {
       const muted = audio.toggleMute();
+      saveSettings(settingsStorage, { muted });
       ui.setMutedState(muted);
       ui.showToast(muted ? 'Audio Muted' : 'Audio Unmuted', 3200);
     } else if (e.code === 'KeyT') {

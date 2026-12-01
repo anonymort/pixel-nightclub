@@ -733,6 +733,12 @@ export class ClubAudioEngine {
     return this.state.muted;
   }
 
+  /** Set mute explicitly (e.g. restoring a saved preference) without resuming the AudioContext. */
+  setMuted(muted: boolean): void {
+    this.state.muted = muted;
+    this.applyMasterGain();
+  }
+
   setVolume(v: number): void {
     this.ensureResumed();
     this.state.volume = clamp01(v);
