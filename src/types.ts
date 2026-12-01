@@ -85,6 +85,49 @@ export interface Interactable {
   onInteract: (ctx: InteractionContext) => void;
 }
 
+export type MilestoneId =
+  | 'coat-check'
+  | 'vip-access'
+  | 'partner-dance'
+  | 'romance'
+  | 'dmx-console'
+  | 'ruby-scratch'
+  | 'ramen'
+  | 'vinyl-secret'
+  | 'arcade-play'
+  | 'all-zones';
+
+export type AcousticZone =
+  | 'exterior'
+  | 'vestibule'
+  | 'interior'
+  | 'backrooms'
+  | 'mezzanine'
+  | 'arcade'
+  | 'ruby';
+
+export interface NightStats {
+  milestones: MilestoneId[];
+  visitedZones: AudioReactiveState['acousticZone'][];
+  drinksConsumed: number;
+  arcadeHighScore: number;
+  nightTimeLabel: string;
+}
+
+export type SfxId =
+  | 'water'
+  | 'dryer'
+  | 'arcade'
+  | 'scratch'
+  | 'romance'
+  | 'whistle'
+  | 'bell'
+  | 'ramen'
+  | 'flush'
+  | 'sparkler'
+  | 'cab'
+  | 'cue';
+
 export interface InteractionContext {
   showToast: (text: string, duration?: number) => void;
   giveDrink: (drinkName: string, colorHex: number) => void;
@@ -101,10 +144,36 @@ export interface InteractionContext {
   getIntoxication: () => IntoxicationState;
   toggleCoatCheck: () => { checked: boolean; ticketNumber: number | null };
   cycleLightingProgram: () => { id: LightingProgram; label: string };
-  playSfx: (sfx: 'water' | 'dryer' | 'arcade' | 'scratch' | 'romance' | 'whistle') => void;
+  playSfx: (
+    sfx:
+      | 'water'
+      | 'dryer'
+      | 'arcade'
+      | 'scratch'
+      | 'romance'
+      | 'whistle'
+      | 'bell'
+      | 'ramen'
+      | 'flush'
+      | 'sparkler'
+      | 'cab'
+      | 'cue'
+  ) => void;
   setRomancePartner: (name: string) => void;
   consumeDrinkForGift: () => string | null;
   toggleDance: () => boolean;
+  cycleCostume: () => CostumeId;
+  triggerPhotoBooth: () => void;
+  openArcadeRhythm: (cabinetName: string) => void;
+  callCabEnding: () => void;
+  unlockBonusTrack: () => boolean;
+  toggleShadesVisor: () => boolean;
+  triggerBottleService: () => void;
+  triggerDjBuildup: () => void;
+  nudgeDjTempo: () => number;
+  triggerDjCuePad: (padIndex: number) => void;
+  markMilestone: (id: MilestoneId) => void;
+  getPlayerElevation: () => number;
 }
 
 export interface DoorController {
@@ -133,6 +202,10 @@ export interface AudioReactiveState {
   barPhase: number;
   isBeat: boolean;
   isDrop: boolean;
+  section: 'groove' | 'breakdown' | 'buildup' | 'drop';
+  buildupProgress: number;
+  dropTriggered: boolean;
+  fftBands: Float32Array;
   acousticZone:
     | 'exterior'
     | 'vestibule'
@@ -162,4 +235,5 @@ export interface TextureLibrary {
     width?: number,
     height?: number
   ) => THREE.CanvasTexture;
+  dispose?: () => void;
 }

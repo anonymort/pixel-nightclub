@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type OutfitStyle =
   | 'bouncer'
@@ -73,7 +74,8 @@ export interface AvatarRig {
   tabletGroup: THREE.Group | null;
   headphoneLedMat: THREE.MeshStandardMaterial | null;
   cameraFlashMat: THREE.MeshStandardMaterial | null;
-  cameraFlashLight: THREE.PointLight | null;
+  ownedGeometries: THREE.BufferGeometry[];
+  ownedMaterials: THREE.Material[];
   setDrinkVisible: (visible: boolean) => void;
   setPhoneVisible: (visible: boolean) => void;
   setShakerVisible: (visible: boolean) => void;
@@ -463,6 +465,35 @@ class SharedAvatarCache {
     }
     return mat;
   }
+
+  dispose(): void {
+    const geos = Object.values(this.geo) as THREE.BufferGeometry[];
+    for (let i = 0; i < geos.length; i++) {
+      geos[i].dispose();
+    }
+    this.glass.dispose();
+    this.chrome.dispose();
+    this.gold.dispose();
+    this.darkGlassTint.dispose();
+    this.darkGlassOpaque.dispose();
+    this.sclera.dispose();
+    this.pupil.dispose();
+    this.whiteShirt.dispose();
+    this.whiteSole.dispose();
+    this.furTrim.dispose();
+    this.earpiece.dispose();
+    this.phoneBody.dispose();
+    this.phoneScreen.dispose();
+    this.cameraBody.dispose();
+    this.cameraAccentRed.dispose();
+    this.clipboardBoard.dispose();
+    this.clipboardPaper.dispose();
+    this.tabletScreen.dispose();
+    for (const mat of this.materials.values()) {
+      mat.dispose();
+    }
+    this.materials.clear();
+  }
 }
 
 let sharedCache: SharedAvatarCache | null = null;
@@ -471,6 +502,120 @@ function getCache(): SharedAvatarCache {
     sharedCache = new SharedAvatarCache();
   }
   return sharedCache;
+}
+
+export function disposeAvatarCache(): void {
+  if (sharedCache) {
+    sharedCache.dispose();
+    sharedCache = null;
+  }
+}
+
+export function disposeAvatarRig(rig: AvatarRig): void {
+  for (let i = 0; i < rig.ownedGeometries.length; i++) {
+    rig.ownedGeometries[i].dispose();
+  }
+  rig.ownedGeometries.length = 0;
+  for (let i = 0; i < rig.ownedMaterials.length; i++) {
+    rig.ownedMaterials[i].dispose();
+  }
+  rig.ownedMaterials.length = 0;
+}
+
+const _identityMat4 = new THREE.Matrix4();
+
+function collectStaticMeshes(
+  node: THREE.Object3D,
+  parentMatrix: THREE.Matrix4,
+  exclude: ReadonlySet<THREE.Object3D>,
+  out: Array<{ mesh: THREE.Mesh; matrix: THREE.Matrix4; directChild: boolean }>,
+  isRoot: boolean
+): void {
+  for (let i = 0; i < node.children.length; i++) {
+    const child = node.children[i];
+    if (exclude.has(child)) continue;
+
+    child.updateMatrix();
+    const localMatrix = isRoot
+      ? child.matrix.clone()
+      : parentMatrix.clone().multiply(child.matrix);
+
+    if (child instanceof THREE.Mesh) {
+      out.push({ mesh: child, matrix: localMatrix, directChild: isRoot });
+    } else if (child instanceof THREE.Group) {
+      collectStaticMeshes(child, localMatrix, exclude, out, false);
+    }
+  }
+}
+
+function mergeStaticGroupMeshes(
+  group: THREE.Group,
+  exclude: ReadonlySet<THREE.Object3D>,
+  ownedGeometries: THREE.BufferGeometry[]
+): void {
+  const entries: Array<{ mesh: THREE.Mesh; matrix: THREE.Matrix4; directChild: boolean }> = [];
+  collectStaticMeshes(group, _identityMat4, exclude, entries, true);
+  if (entries.length === 0) return;
+
+  const byMaterial = new Map<
+    THREE.Material,
+    Array<{ mesh: THREE.Mesh; matrix: THREE.Matrix4; directChild: boolean }>
+  >();
+
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const mat = e.mesh.material;
+    if (Array.isArray(mat)) continue;
+    let bucket = byMaterial.get(mat);
+    if (!bucket) {
+      bucket = [];
+      byMaterial.set(mat, bucket);
+    }
+    bucket.push(e);
+  }
+
+  for (const [mat, bucket] of byMaterial) {
+    // Keep single direct-child meshes untouched so they continue sharing SharedAvatarCache geometries
+    if (bucket.length === 1 && bucket[0].directChild) continue;
+
+    let hasIndexed = false;
+    let hasNonIndexed = false;
+    for (let i = 0; i < bucket.length; i++) {
+      if (bucket[i].mesh.geometry.index) hasIndexed = true;
+      else hasNonIndexed = true;
+    }
+    const forceNonIndexed = hasIndexed && hasNonIndexed;
+
+    const prepared: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < bucket.length; i++) {
+      const src = bucket[i].mesh.geometry;
+      const g = forceNonIndexed && src.index ? src.toNonIndexed() : src.clone();
+      g.applyMatrix4(bucket[i].matrix);
+      prepared.push(g);
+    }
+
+    const merged = mergeGeometries(prepared, false);
+    for (let i = 0; i < prepared.length; i++) {
+      prepared[i].dispose();
+    }
+
+    if (merged) {
+      for (let i = 0; i < bucket.length; i++) {
+        bucket[i].mesh.removeFromParent();
+      }
+      const mergedMesh = new THREE.Mesh(merged, mat);
+      group.add(mergedMesh);
+      ownedGeometries.push(merged);
+    }
+  }
+
+  // Prune static wrapper groups that became empty after merging
+  for (let i = group.children.length - 1; i >= 0; i--) {
+    const child = group.children[i];
+    if (!exclude.has(child) && child instanceof THREE.Group && child.children.length === 0) {
+      group.remove(child);
+    }
+  }
 }
 
 function buildDrinkProp(
@@ -523,7 +668,6 @@ function buildShakerProp(cache: SharedAvatarCache): THREE.Group {
 function buildCameraProp(cache: SharedAvatarCache): {
   group: THREE.Group;
   flashMat: THREE.MeshStandardMaterial;
-  flashLight: THREE.PointLight;
 } {
   const group = new THREE.Group();
 
@@ -543,20 +687,18 @@ function buildCameraProp(cache: SharedAvatarCache): {
   const flashUnit = new THREE.Mesh(cache.geo.cameraFlashUnit, cache.cameraBody);
   flashUnit.position.set(0, 0.114, 0.014);
 
+  // Crisp emissive xenon flash lens (no permanent PointLight hurting PBR fragment shaders scene-wide!)
   const flashMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    emissive: 0xffffff,
-    emissiveIntensity: 0.12,
-    roughness: 0.15,
+    emissive: 0xf6faff,
+    emissiveIntensity: 0.15,
+    roughness: 0.12,
   });
   const flashBulb = new THREE.Mesh(cache.geo.cameraFlashBulb, flashMat);
   flashBulb.position.set(0, 0.116, 0.042);
 
-  const flashLight = new THREE.PointLight(0xf6faff, 0, 12, 1.5);
-  flashLight.position.set(0, 0.14, 0.24);
-
-  group.add(body, prism, grip, lens, lensRing, lensGlass, flashUnit, flashBulb, flashLight);
-  return { group, flashMat, flashLight };
+  group.add(body, prism, grip, lens, lensRing, lensGlass, flashUnit, flashBulb);
+  return { group, flashMat };
 }
 
 function buildClipboardProp(cache: SharedAvatarCache): THREE.Group {
@@ -1305,7 +1447,7 @@ export function buildAvatar(appearance: AvatarAppearance): AvatarRig {
     const hpMat = cache.getMaterial(0x161720, 0.28, 0.68);
     headphoneLedMat = new THREE.MeshStandardMaterial({
       color: isDJNova ? 0xff2a9d : 0x00f0ff,
-      emissive: isDJNova ? 0x00f0ff : 0x00f0ff,
+      emissive: isDJNova ? 0xff2a9d : 0x00f0ff,
       emissiveIntensity: 1.85,
       roughness: 0.18,
     });
@@ -1429,12 +1571,10 @@ export function buildAvatar(appearance: AvatarAppearance): AvatarRig {
 
   let cameraGroup: THREE.Group | null = null;
   let cameraFlashMat: THREE.MeshStandardMaterial | null = null;
-  let cameraFlashLight: THREE.PointLight | null = null;
   if (appearance.includeCameraProp) {
     const cam = buildCameraProp(cache);
     cameraGroup = cam.group;
     cameraFlashMat = cam.flashMat;
-    cameraFlashLight = cam.flashLight;
     cameraGroup.position.set(0.08, -0.27, 0.05);
     cameraGroup.rotation.set(Math.PI * 0.48, 0, 0);
     rightElbow.add(cameraGroup);
@@ -1515,6 +1655,48 @@ export function buildAvatar(appearance: AvatarAppearance): AvatarRig {
   const leftKnee = buildLeg(leftHip);
   const rightKnee = buildLeg(rightHip);
 
+  // Per-bone static geometry merging grouped by material (cuts ~3,200 NPC meshes -> ~900 draw calls)
+  const ownedGeometries: THREE.BufferGeometry[] = [];
+  const ownedMaterials: THREE.Material[] = [];
+  if (headphoneLedMat) ownedMaterials.push(headphoneLedMat);
+  if (cameraFlashMat) ownedMaterials.push(cameraFlashMat);
+
+  const emptyExclude = new Set<THREE.Object3D>();
+  const leftElbowExclude = new Set<THREE.Object3D>();
+  if (phoneGroup) leftElbowExclude.add(phoneGroup);
+  if (clipboardGroup) leftElbowExclude.add(clipboardGroup);
+  if (tabletGroup) leftElbowExclude.add(tabletGroup);
+
+  const rightElbowExclude = new Set<THREE.Object3D>();
+  if (drinkGroup) rightElbowExclude.add(drinkGroup);
+  if (shakerGroup) rightElbowExclude.add(shakerGroup);
+  if (cameraGroup) rightElbowExclude.add(cameraGroup);
+
+  mergeStaticGroupMeshes(hips, new Set<THREE.Object3D>([torso, leftHip, rightHip]), ownedGeometries);
+  mergeStaticGroupMeshes(
+    torso,
+    new Set<THREE.Object3D>([neck, leftShoulder, rightShoulder]),
+    ownedGeometries
+  );
+  mergeStaticGroupMeshes(neck, new Set<THREE.Object3D>([head]), ownedGeometries);
+  mergeStaticGroupMeshes(head, emptyExclude, ownedGeometries);
+  mergeStaticGroupMeshes(leftShoulder, new Set<THREE.Object3D>([leftElbow]), ownedGeometries);
+  mergeStaticGroupMeshes(leftElbow, leftElbowExclude, ownedGeometries);
+  mergeStaticGroupMeshes(rightShoulder, new Set<THREE.Object3D>([rightElbow]), ownedGeometries);
+  mergeStaticGroupMeshes(rightElbow, rightElbowExclude, ownedGeometries);
+  mergeStaticGroupMeshes(leftHip, new Set<THREE.Object3D>([leftKnee]), ownedGeometries);
+  mergeStaticGroupMeshes(leftKnee, emptyExclude, ownedGeometries);
+  mergeStaticGroupMeshes(rightHip, new Set<THREE.Object3D>([rightKnee]), ownedGeometries);
+  mergeStaticGroupMeshes(rightKnee, emptyExclude, ownedGeometries);
+
+  // Also merge static sub-primitives inside toggleable hand props
+  if (drinkGroup) mergeStaticGroupMeshes(drinkGroup, emptyExclude, ownedGeometries);
+  if (phoneGroup) mergeStaticGroupMeshes(phoneGroup, emptyExclude, ownedGeometries);
+  if (shakerGroup) mergeStaticGroupMeshes(shakerGroup, emptyExclude, ownedGeometries);
+  if (cameraGroup) mergeStaticGroupMeshes(cameraGroup, emptyExclude, ownedGeometries);
+  if (clipboardGroup) mergeStaticGroupMeshes(clipboardGroup, emptyExclude, ownedGeometries);
+  if (tabletGroup) mergeStaticGroupMeshes(tabletGroup, emptyExclude, ownedGeometries);
+
   return {
     root,
     hips,
@@ -1539,7 +1721,8 @@ export function buildAvatar(appearance: AvatarAppearance): AvatarRig {
     tabletGroup,
     headphoneLedMat,
     cameraFlashMat,
-    cameraFlashLight,
+    ownedGeometries,
+    ownedMaterials,
     setDrinkVisible(visible: boolean) {
       if (drinkGroup) drinkGroup.visible = visible;
     },

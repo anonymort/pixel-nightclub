@@ -1,30 +1,23 @@
 import * as THREE from 'three';
 import type { AABB, AudioReactiveState, Interactable, TextureLibrary } from '../types';
+import type { SharedWorldResources } from './sharedMaterials';
 
 export interface InteriorBuildResult {
+  group: THREE.Group;
   colliders: AABB[];
   interactables: Interactable[];
   setCoatChecked: (checked: boolean) => void;
+  setVestibuleLightActive: (active: boolean) => void;
+  setMainLightsActive: (active: boolean) => void;
   update: (dt: number, audio: AudioReactiveState, elapsed: number) => void;
-}
-
-function tileTexture(
-  base: THREE.CanvasTexture,
-  repeatX: number,
-  repeatY: number
-): THREE.CanvasTexture {
-  const tex = base.clone();
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.needsUpdate = true;
-  return tex;
 }
 
 export function buildInterior(
   scene: THREE.Scene,
-  textures: TextureLibrary
+  textures: TextureLibrary,
+  shared: SharedWorldResources
 ): InteriorBuildResult {
+  const tileTexture = shared.getTiledTexture;
   const group = new THREE.Group();
   group.name = 'interior-world';
   scene.add(group);
@@ -53,23 +46,9 @@ export function buildInterior(
     roughness: 0.88,
     metalness: 0.05,
   });
-  const walnutMat = new THREE.MeshStandardMaterial({
-    map: tileTexture(textures.wood, 2, 4),
-    color: 0x452d20,
-    roughness: 0.45,
-    metalness: 0.08,
-  });
-  const darkMetalMat = new THREE.MeshStandardMaterial({
-    map: tileTexture(textures.metal, 2, 2),
-    color: 0x181a22,
-    roughness: 0.36,
-    metalness: 0.82,
-  });
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xd8b15a,
-    roughness: 0.26,
-    metalness: 0.88,
-  });
+  const walnutMat = shared.materials.walnut;
+  const darkMetalMat = shared.materials.darkMetal;
+  const brassMat = shared.materials.brass;
   const crimsonVelvetMat = new THREE.MeshStandardMaterial({
     map: tileTexture(textures.velvet, 3, 2),
     color: 0x6b0b24,
@@ -82,19 +61,8 @@ export function buildInterior(
     roughness: 0.84,
     metalness: 0.05,
   });
-  const leatherMat = new THREE.MeshStandardMaterial({
-    map: tileTexture(textures.leather, 3, 2),
-    color: 0x4b3054,
-    roughness: 0.34,
-    metalness: 0.16,
-  });
-  const smokedGlassMat = new THREE.MeshStandardMaterial({
-    color: 0x141b28,
-    roughness: 0.08,
-    metalness: 0.22,
-    transparent: true,
-    opacity: 0.42,
-  });
+  const leatherMat = shared.materials.leather;
+  const smokedGlassMat = shared.materials.smokedGlass;
 
   // Balanced Emissive Neon Accent Materials (crisp color without harsh bloom blowout)
   const magentaCoveMat = new THREE.MeshStandardMaterial({
@@ -193,17 +161,35 @@ export function buildInterior(
 
   // Gleaming brass coatroom service bell on counter top
   const bellBase = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.02, 14), darkMetalMat);
-  bellBase.position.set(-2.34, 1.09, 8.22);
+  bellBase.position.set(-2.34, 1.09, 8.75);
   group.add(bellBase);
   const bellDome = new THREE.Mesh(
     new THREE.SphereGeometry(0.065, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
     brassMat
   );
-  bellDome.position.set(-2.34, 1.095, 8.22);
+  bellDome.position.set(-2.34, 1.095, 8.75);
   group.add(bellDome);
   const bellBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.025, 10), brassMat);
-  bellBtn.position.set(-2.34, 1.165, 8.22);
+  bellBtn.position.set(-2.34, 1.165, 8.75);
   group.add(bellBtn);
+
+  let bellRingCount = 0;
+  const bellToasts = [
+    'DING! Elena (Coat Check): Right with you — drop your jacket anytime!',
+    'DING-DING! Elena (Coat Check): Easy on the brass bell, VIP!',
+    'DING! Elena (Coat Check): You really love that bell, huh? Enjoy Velvet Pulse!',
+  ];
+  interactables.push({
+    id: 'vestibule-bell',
+    label: 'Ring Brass Service Bell',
+    position: new THREE.Vector3(-2.34, 1.18, 8.75),
+    radius: 2.0,
+    onInteract: (ctx) => {
+      ctx.playSfx('bell');
+      ctx.showToast(bellToasts[bellRingCount % bellToasts.length], 3800);
+      bellRingCount++;
+    },
+  });
 
   // Numbered wooden claim-ticket cubbies along west vestibule coatroom wall
   const cubbyBack = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 1.95), walnutMat);
@@ -293,7 +279,7 @@ export function buildInterior(
   interactables.push({
     id: 'coat-check',
     label: 'Check Coat & Get Claim Ticket',
-    position: new THREE.Vector3(-2.0, 1.25, 8.1),
+    position: new THREE.Vector3(-2.0, 1.25, 7.65),
     radius: 2.5,
     getLabel: () =>
       isCoatCheckedLocal ? 'Claim Checked Coat' : 'Check Coat & Get Claim Ticket',
@@ -301,6 +287,7 @@ export function buildInterior(
       const res = ctx.toggleCoatCheck();
       setCoatChecked(res.checked);
       if (res.checked) {
+        ctx.markMilestone('coat-check');
         ctx.showToast(
           `Elena (Coat Check): Got your jacket safely racked! Claim Ticket #${res.ticketNumber ?? 42} — feel lighter on the floor!`,
           4600
@@ -454,7 +441,9 @@ export function buildInterior(
     { id: 'club-east-south', minX: 13.88, maxX: 14.38, minZ: 5.35, maxZ: 6.3, maxY: 6.8, active: true },
     { id: 'club-east-ruby-upper', minX: 13.88, maxX: 14.38, minZ: 3.85, maxZ: 5.35, minY: 2.8, maxY: 6.8, active: true },
     { id: 'club-south-left', minX: -14.4, maxX: -1.2, minZ: 5.76, maxZ: 6.24, maxY: 6.8, active: true },
-    { id: 'club-south-right', minX: 1.2, maxX: 14.4, minZ: 5.76, maxZ: 6.24, maxY: 6.8, active: true }
+    { id: 'club-south-right', minX: 1.2, maxX: 14.4, minZ: 5.76, maxZ: 6.24, maxY: 6.8, active: true },
+    // Seal Level 2 Sky Lounge above door-vestibule so balcony walkers behind the DMX console cannot drop through
+    { id: 'club-south-header-upper', minX: -1.25, maxX: 1.25, minZ: 5.76, maxZ: 6.24, minY: 2.8, maxY: 6.8, active: true }
   );
 
   // Acoustic Foam Backing & Instanced Vertical Wood Slats on Walls
@@ -653,7 +642,8 @@ export function buildInterior(
 
   // =========================================================================
   // 3. VIP LOUNGE (East Wing: x = +7.5..+13.5, z = -6..+3.52, elevation y = 0.35)
-  //    Trimmed south edge to z = +3.52 so East Grand Staircase (z = 3.8..5.8) is 100% unobstructed!
+  //    L-notched south-west corner (x = 7.5..10.65 trimmed to z = 2.72) leaves a wide 1.05m
+  //    ground-floor walkway past the East Grand Staircase rail to The Ruby Room!
   // =========================================================================
   const vipCarpetMat = new THREE.MeshStandardMaterial({
     map: tileTexture(textures.velvet, 5, 6),
@@ -661,24 +651,33 @@ export function buildInterior(
     roughness: 0.78,
     metalness: 0.06,
   });
-  const vipPlatform = new THREE.Mesh(new THREE.BoxGeometry(6.48, 0.35, 9.52), vipCarpetMat);
-  vipPlatform.position.set(10.74, 0.175, -1.24);
-  vipPlatform.receiveShadow = true;
-  group.add(vipPlatform);
+  // Main VIP deck (x: 7.5..13.98, z: -6.0..+2.72)
+  const vipPlatformMain = new THREE.Mesh(new THREE.BoxGeometry(6.48, 0.35, 8.72), vipCarpetMat);
+  vipPlatformMain.position.set(10.74, 0.175, -1.64);
+  vipPlatformMain.receiveShadow = true;
+  group.add(vipPlatformMain);
+  // South-east extension under Booth #2 (x: 10.65..13.98, z: 2.72..3.52)
+  const vipPlatformSouthExt = new THREE.Mesh(new THREE.BoxGeometry(3.33, 0.35, 0.8), vipCarpetMat);
+  vipPlatformSouthExt.position.set(12.315, 0.175, 3.12);
+  vipPlatformSouthExt.receiveShadow = true;
+  group.add(vipPlatformSouthExt);
 
   // Sleek metallic step edge & glowing gold/purple LED recessed perimeter strip
   const vipEdgeWestA = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 5.5), goldVipMat);
   vipEdgeWestA.position.set(7.49, 0.34, -3.25);
   group.add(vipEdgeWestA);
-  const vipEdgeWestB = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 2.02), goldVipMat);
-  vipEdgeWestB.position.set(7.49, 0.34, 2.51);
+  const vipEdgeWestB = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 1.26), goldVipMat);
+  vipEdgeWestB.position.set(7.49, 0.34, 2.09);
   group.add(vipEdgeWestB);
   const vipEdgeNorth = new THREE.Mesh(new THREE.BoxGeometry(6.45, 0.05, 0.05), violetVipMat);
   vipEdgeNorth.position.set(10.72, 0.34, -6.01);
   group.add(vipEdgeNorth);
-  const vipEdgeSouth = new THREE.Mesh(new THREE.BoxGeometry(6.45, 0.05, 0.05), violetVipMat);
-  vipEdgeSouth.position.set(10.72, 0.34, 3.51);
-  group.add(vipEdgeSouth);
+  const vipEdgeSouthA = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.05, 0.05), violetVipMat);
+  vipEdgeSouthA.position.set(9.08, 0.34, 2.72);
+  group.add(vipEdgeSouthA);
+  const vipEdgeSouthB = new THREE.Mesh(new THREE.BoxGeometry(3.32, 0.05, 0.05), violetVipMat);
+  vipEdgeSouthB.position.set(12.32, 0.34, 3.51);
+  group.add(vipEdgeSouthB);
 
   // Smooth Entry Steps at x = 7.12..7.5, z = -0.45..+1.45 (leaves VIP bouncer at (6.9, 0, 1.6) completely flat!)
   const step1 = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 1.9), darkMetalMat);
@@ -694,7 +693,8 @@ export function buildInterior(
   stepGlow2.position.set(7.28, 0.235, 0.5);
   group.add(stepGlow2);
 
-  // Glass & Brass Balustrade Railings around VIP Lounge Perimeter
+  // Glass & Brass Balustrade Railings around VIP Lounge Perimeter (posts instanced!)
+  const vipPostTransforms: THREE.Matrix4[] = [];
   const addBalustrade = (
     x0: number,
     z0: number,
@@ -724,13 +724,17 @@ export function buildInterior(
     glass.position.y = 0.52;
     railGroup.add(glass);
 
-    // Vertical brass posts along length
+    // Collect vertical brass posts for a single InstancedMesh
     const postCount = Math.max(2, Math.round(len / 1.45) + 1);
+    const dirX = len > 0.001 ? dx / len : 0;
+    const dirZ = len > 0.001 ? dz / len : 1;
     for (let i = 0; i < postCount; i++) {
       const t = i / (postCount - 1) - 0.5;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 0.96, 10), brassMat);
-      post.position.set(0, 0.48, t * len);
-      railGroup.add(post);
+      dummy.position.set(mx + dirX * t * len, baseY + 0.48, mz + dirZ * t * len);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      vipPostTransforms.push(dummy.matrix.clone());
     }
     group.add(railGroup);
 
@@ -747,11 +751,23 @@ export function buildInterior(
   };
 
   addBalustrade(7.56, -5.96, 7.56, -0.46, 'vip-rail-west-north');
-  addBalustrade(7.56, 1.46, 7.56, 3.48, 'vip-rail-west-south');
+  addBalustrade(7.56, 1.46, 7.56, 2.72, 'vip-rail-west-south');
   addBalustrade(7.56, -5.96, 13.85, -5.96, 'vip-rail-north');
-  addBalustrade(7.56, 3.48, 13.85, 3.48, 'vip-rail-south');
+  addBalustrade(7.56, 2.72, 10.65, 2.72, 'vip-rail-south-west');
+  addBalustrade(10.65, 2.72, 10.65, 3.48, 'vip-rail-south-step');
+  addBalustrade(10.65, 3.48, 13.85, 3.48, 'vip-rail-south-east');
 
-  // 3 Curved/U-Shaped Tufted Dark Leather Banquette Booths + Glowing Cocktail Tables
+  if (vipPostTransforms.length > 0) {
+    const vipPostGeo = new THREE.CylinderGeometry(0.026, 0.032, 0.96, 10);
+    const vipPostInst = new THREE.InstancedMesh(vipPostGeo, brassMat, vipPostTransforms.length);
+    for (let i = 0; i < vipPostTransforms.length; i++) {
+      vipPostInst.setMatrixAt(i, vipPostTransforms[i]);
+    }
+    vipPostInst.instanceMatrix.needsUpdate = true;
+    group.add(vipPostInst);
+  }
+
+  // 3 Curved/U-Shaped Tufted Dark Leather Banquette Booths + Glowing Cocktail Tables (shared geometries!)
   const boothZs = [-3.9, -0.75, 2.4];
   const iceBucketMat = new THREE.MeshStandardMaterial({
     color: 0xdaf4ff,
@@ -771,6 +787,36 @@ export function buildInterior(
     emissiveIntensity: 2.0,
     roughness: 0.2,
   });
+  const edgeGlowPurpleMat = new THREE.MeshStandardMaterial({
+    color: 0xb54dff,
+    emissive: new THREE.Color(0x8e24ff),
+    emissiveIntensity: 1.05,
+    roughness: 0.22,
+  });
+  const edgeGlowGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xffcb6b,
+    emissive: new THREE.Color(0xff9d2e),
+    emissiveIntensity: 1.05,
+    roughness: 0.22,
+  });
+
+  // Shared geometries across all 3 VIP booths
+  const boothSeatGeo = new THREE.BoxGeometry(1.1, 0.44, 2.35);
+  const boothBackGeo = new THREE.BoxGeometry(0.36, 1.08, 2.48);
+  const boothTrimGeo = new THREE.BoxGeometry(0.06, 0.04, 2.48);
+  const boothPipeGeo = new THREE.BoxGeometry(0.03, 0.03, 2.34);
+  const wingSeatGeo = new THREE.BoxGeometry(1.25, 0.44, 0.48);
+  const wingBackGeo = new THREE.BoxGeometry(1.3, 0.88, 0.22);
+  const wingTrimGeo = new THREE.BoxGeometry(1.28, 0.03, 0.04);
+  const tablePedGeo = new THREE.CylinderGeometry(0.18, 0.26, 0.48, 14);
+  const tableUnderGeo = new THREE.BoxGeometry(0.76, 0.025, 1.26);
+  const tableTopGeo = new THREE.BoxGeometry(0.82, 0.035, 1.32);
+  const stripLongGeo = new THREE.BoxGeometry(0.018, 0.022, 1.34);
+  const stripShortGeo = new THREE.BoxGeometry(0.84, 0.022, 0.018);
+  const bucketGeo = new THREE.CylinderGeometry(0.11, 0.085, 0.22, 14);
+  const bottleGeo = new THREE.CylinderGeometry(0.028, 0.042, 0.3, 10);
+  const foilCapGeo = new THREE.CylinderGeometry(0.022, 0.026, 0.08, 10);
+  const coasterGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.012, 12);
 
   for (let i = 0; i < boothZs.length; i++) {
     const bz = boothZs[i];
@@ -778,99 +824,84 @@ export function buildInterior(
     const boothGroup = new THREE.Group();
     boothGroup.position.set(0, baseY, bz);
 
-    // Back plush tufted sofa seat along east wall (x = 12.15..13.78)
-    const seatBase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.44, 2.35), leatherMat);
+    const seatBase = new THREE.Mesh(boothSeatGeo, leatherMat);
     seatBase.position.set(12.95, 0.22, 0);
     boothGroup.add(seatBase);
 
-    const backRest = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.08, 2.48), leatherMat);
+    const backRest = new THREE.Mesh(boothBackGeo, leatherMat);
     backRest.position.set(13.6, 0.62, 0);
     boothGroup.add(backRest);
 
-    // Brass top accent bar along backrest
-    const backTrim = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 2.48), brassMat);
+    const backTrim = new THREE.Mesh(boothTrimGeo, brassMat);
     backTrim.position.set(13.42, 1.15, 0);
     boothGroup.add(backTrim);
 
-    // Subtle brass piping along front cushion edges so tufted booths read crisply
-    const seatPiping = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 2.34), brassMat);
+    const seatPiping = new THREE.Mesh(boothPipeGeo, brassMat);
     seatPiping.position.set(12.4, 0.435, 0);
     boothGroup.add(seatPiping);
 
-    // Return side wings framing the U-booth (south booth slightly compact so it fits cleanly inside z <= 3.48)
     const wingOffset = i === 2 ? 0.86 : 1.04;
     const wingBackOffset = i === 2 ? 1.02 : 1.24;
     for (const side of [-1, 1]) {
-      const wingSeat = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.44, 0.48), leatherMat);
+      const wingSeat = new THREE.Mesh(wingSeatGeo, leatherMat);
       wingSeat.position.set(12.25, 0.22, side * wingOffset);
       boothGroup.add(wingSeat);
 
-      const wingBack = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.88, 0.22), leatherMat);
+      const wingBack = new THREE.Mesh(wingBackGeo, leatherMat);
       wingBack.position.set(12.25, 0.5, side * wingBackOffset);
       boothGroup.add(wingBack);
 
-      const wingTrim = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.03, 0.04), brassMat);
+      const wingTrim = new THREE.Mesh(wingTrimGeo, brassMat);
       wingTrim.position.set(12.25, 0.94, side * wingBackOffset);
       boothGroup.add(wingTrim);
     }
 
-    // Low Glowing Smoked-Glass Cocktail Table in front of booth (x = 11.25)
-    const tablePedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 0.48, 14), darkMetalMat);
+    const tablePedestal = new THREE.Mesh(tablePedGeo, darkMetalMat);
     tablePedestal.position.set(11.25, 0.24, 0);
     boothGroup.add(tablePedestal);
 
-    // Dark recessed under-frame + translucent smoked glass surface
-    const tableUnder = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.025, 1.26), darkMetalMat);
+    const tableUnder = new THREE.Mesh(tableUnderGeo, darkMetalMat);
     tableUnder.position.set(11.25, 0.475, 0);
     boothGroup.add(tableUnder);
 
-    const tableTop = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.035, 1.32), smokedGlassMat);
+    const tableTop = new THREE.Mesh(tableTopGeo, smokedGlassMat);
     tableTop.position.set(11.25, 0.505, 0);
     boothGroup.add(tableTop);
 
-    // Thin perimeter LED edge strips (keeps glass tabletop sleek & never blows out to a solid slab)
-    const edgeGlowMat = new THREE.MeshStandardMaterial({
-      color: i === 1 ? 0xffcb6b : 0xb54dff,
-      emissive: new THREE.Color(i === 1 ? 0xff9d2e : 0x8e24ff),
-      emissiveIntensity: 1.05,
-      roughness: 0.22,
-    });
+    const edgeGlowMat = i === 1 ? edgeGlowGoldMat : edgeGlowPurpleMat;
     for (const ex of [-0.415, 0.415]) {
-      const stripLong = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.022, 1.34), edgeGlowMat);
+      const stripLong = new THREE.Mesh(stripLongGeo, edgeGlowMat);
       stripLong.position.set(11.25 + ex, 0.495, 0);
       boothGroup.add(stripLong);
     }
     for (const ez of [-0.665, 0.665]) {
-      const stripShort = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.022, 0.018), edgeGlowMat);
+      const stripShort = new THREE.Mesh(stripShortGeo, edgeGlowMat);
       stripShort.position.set(11.25, 0.495, ez);
       boothGroup.add(stripShort);
     }
 
-    // Glowing frosted ice bucket + champagne bottle
-    const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.085, 0.22, 14), iceBucketMat);
+    const bucket = new THREE.Mesh(bucketGeo, iceBucketMat);
     bucket.position.set(11.25, 0.63, 0.08);
     boothGroup.add(bucket);
 
-    const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.042, 0.3, 10), champagneBottleMat);
+    const bottle = new THREE.Mesh(bottleGeo, champagneBottleMat);
     bottle.position.set(11.25, 0.78, 0.08);
     bottle.rotation.z = 0.22;
     boothGroup.add(bottle);
 
-    const foilCap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.08, 10), brassMat);
+    const foilCap = new THREE.Mesh(foilCapGeo, brassMat);
     foilCap.position.set(11.21, 0.92, 0.08);
     foilCap.rotation.z = 0.22;
     boothGroup.add(foilCap);
 
-    // Glowing LED coasters on table
     for (const cz of [-0.36, 0.42]) {
-      const coaster = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.012, 12), ledCoasterMat);
+      const coaster = new THREE.Mesh(coasterGeo, ledCoasterMat);
       coaster.position.set(11.12, 0.53, cz);
       boothGroup.add(coaster);
     }
 
     group.add(boothGroup);
 
-    // Booth & table colliders (maxY = 2.2 so Level 2 Sky-VIP Deck above y = 3.2 is 100% clear!)
     const boothHalfZ = i === 2 ? 1.06 : 1.32;
     colliders.push(
       {
@@ -896,13 +927,48 @@ export function buildInterior(
     );
   }
 
+  // VIP Bottle Service Sparkler Fountain (InstancedMesh burst over all 3 VIP champagne bottles!)
+  const SPARK_COUNT = 45;
+  const sparkGeo = new THREE.OctahedronGeometry(0.032, 0);
+  const sparkMat = new THREE.MeshBasicMaterial({
+    color: 0xffdf7a,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const sparkInst = new THREE.InstancedMesh(sparkGeo, sparkMat, SPARK_COUNT);
+  sparkInst.visible = false;
+  group.add(sparkInst);
+  let bottleServiceTimer = 0;
+
+  interactables.push({
+    id: 'vip-bottle-service',
+    label: 'Order VIP Bottle Service (Sparklers!)',
+    position: new THREE.Vector3(11.25, 1.15, -0.75),
+    radius: 2.8,
+    onInteract: (ctx) => {
+      bottleServiceTimer = 7.5;
+      sparkInst.visible = true;
+      ctx.playSfx('sparkler');
+      ctx.triggerBottleService();
+      ctx.giveDrink('Dom Velvet Magnum', 0xffd25a);
+      ctx.showToast(
+        'VIP Bottle Service: Sparklers lit across every VIP table — the whole lounge cheers!',
+        4800
+      );
+    },
+  });
+
   // Warm Purple/Gold Uplight Sconces along East VIP Wall (tucked cleanly under y = 3.04 Mezzanine slab)
+  const sconceHousingGeo = new THREE.BoxGeometry(0.14, 1.55, 0.22);
+  const sconceGlowGeo = new THREE.BoxGeometry(0.05, 1.44, 0.1);
   for (const sz of [-5.4, -2.32, 0.82, 3.15]) {
-    const sconceHousing = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.55, 0.22), darkMetalMat);
+    const sconceHousing = new THREE.Mesh(sconceHousingGeo, darkMetalMat);
     sconceHousing.position.set(13.88, 2.05, sz);
     group.add(sconceHousing);
 
-    const sconceGlow = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.44, 0.1), goldVipMat);
+    const sconceGlow = new THREE.Mesh(sconceGlowGeo, goldVipMat);
     sconceGlow.position.set(13.8, 2.05, sz);
     group.add(sconceGlow);
   }
@@ -912,14 +978,71 @@ export function buildInterior(
   vipBoothLight.position.set(11.4, 2.65, -1.2);
   group.add(vipBoothLight);
 
-  const update = (_dt: number, audio: AudioReactiveState, elapsed: number): void => {
+  let vestLightActive = true;
+  let mainLightsActive = true;
+
+  const setVestibuleLightActive = (active: boolean): void => {
+    vestLightActive = active;
+    vestLight.visible = active;
+    if (!active) vestLight.intensity = 0;
+  };
+
+  const setMainLightsActive = (active: boolean): void => {
+    mainLightsActive = active;
+    vipBoothLight.visible = active;
+    vipBoothLight.intensity = active ? 10 : 0;
+  };
+
+  const update = (dt: number, audio: AudioReactiveState, elapsed: number): void => {
     const beatBoost = audio.bass * 0.25 + (audio.isDrop ? 0.18 : 0);
     for (const entry of coveNeonMats) {
       const wave = Math.sin(elapsed * 2.1 + entry.hueShift) * 0.06;
       entry.mat.emissiveIntensity = entry.base + beatBoost + wave;
     }
-    vestLight.intensity = 7.5 + audio.bass * 2.0;
+    if (vestLightActive) {
+      vestLight.intensity = 7.5 + audio.bass * 2.0;
+    }
+
+    if (bottleServiceTimer > 0) {
+      bottleServiceTimer = Math.max(0, bottleServiceTimer - dt);
+      const fade = Math.min(1, bottleServiceTimer / 1.2);
+      sparkMat.opacity = fade * 0.95;
+      iceBucketMat.emissiveIntensity = 0.75 + fade * 1.4;
+      if (mainLightsActive) {
+        vipBoothLight.intensity = 10 + fade * (6 + Math.sin(elapsed * 26) * 2.5);
+      }
+
+      for (let i = 0; i < SPARK_COUNT; i++) {
+        const boothIdx = i % 3;
+        const bz = boothZs[boothIdx];
+        const phase = (elapsed * 2.8 + i * 0.37) % 1.0;
+        const angle = i * 2.39996 + elapsed * 3.2;
+        const r = phase * (0.32 + (i % 4) * 0.08);
+        const y = 1.32 + phase * 0.72 - phase * phase * 0.45;
+        dummy.position.set(11.18 + Math.cos(angle) * r, y, bz + 0.08 + Math.sin(angle) * r);
+        dummy.rotation.set(elapsed * 5 + i, elapsed * 4, i);
+        const s = (1 - phase * 0.75) * fade * (0.7 + Math.sin(elapsed * 22 + i) * 0.35);
+        dummy.scale.setScalar(Math.max(0.001, s));
+        dummy.updateMatrix();
+        sparkInst.setMatrixAt(i, dummy.matrix);
+      }
+      sparkInst.instanceMatrix.needsUpdate = true;
+
+      if (bottleServiceTimer === 0) {
+        sparkInst.visible = false;
+        iceBucketMat.emissiveIntensity = 0.75;
+        if (mainLightsActive) vipBoothLight.intensity = 10;
+      }
+    }
   };
 
-  return { colliders, interactables, setCoatChecked, update };
+  return {
+    group,
+    colliders,
+    interactables,
+    setCoatChecked,
+    setVestibuleLightActive,
+    setMainLightsActive,
+    update,
+  };
 }

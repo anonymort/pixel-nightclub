@@ -10,6 +10,8 @@ import type {
 import { NPCManager, type BrawlEvent } from './npcManager';
 
 export type { BrawlEvent };
+export { SpotRegistry, QUEUE_SLOTS, type SpotKind } from './spots';
+export { disposeAvatarCache, disposeAvatarRig } from './avatarBuilder';
 
 export interface NPCSystemResult {
   interactables: Interactable[];
@@ -22,9 +24,11 @@ export interface NPCSystemResult {
     intoxication?: number,
     playerDancing?: boolean
   ) => void;
-  triggerBartenderServe: () => void;
+  triggerBartenderServe: (isSkyBar?: boolean) => void;
   triggerPaparazziFlash: () => void;
   triggerHypeReaction: () => void;
+  triggerBottleServiceReaction: () => void;
+  triggerRubyScratchReaction: () => void;
   triggerCoatCheckAction: () => void;
   startBouncerRemoval: (playerPos: THREE.Vector3, playerYaw: number) => void;
   endBouncerRemoval: () => void;
@@ -33,6 +37,7 @@ export interface NPCSystemResult {
   consumeBrawlEvent: () => BrawlEvent | null;
   getCollisionCircles: () => readonly CircleCollider[];
   getCollisionAudit: () => NPCCollisionAudit;
+  dispose: () => void;
 }
 
 export function buildNPCSystem(
@@ -48,14 +53,20 @@ export function buildNPCSystem(
     update: (dt, audio, elapsed, playerPos, intoxication = 0, playerDancing = false) => {
       manager.update(dt, audio, elapsed, playerPos, intoxication, playerDancing);
     },
-    triggerBartenderServe: () => {
-      manager.triggerBartenderServe();
+    triggerBartenderServe: (isSkyBar?: boolean) => {
+      manager.triggerBartenderServe(isSkyBar);
     },
     triggerPaparazziFlash: () => {
       manager.triggerPaparazziFlash();
     },
     triggerHypeReaction: () => {
       manager.triggerHypeReaction();
+    },
+    triggerBottleServiceReaction: () => {
+      manager.triggerBottleServiceReaction();
+    },
+    triggerRubyScratchReaction: () => {
+      manager.triggerRubyScratchReaction();
     },
     triggerCoatCheckAction: () => {
       manager.triggerCoatCheckAction();
@@ -71,5 +82,8 @@ export function buildNPCSystem(
     consumeBrawlEvent: () => manager.consumeBrawlEvent(),
     getCollisionCircles: () => manager.getCollisionCircles(),
     getCollisionAudit: () => manager.getCollisionAudit(),
+    dispose: () => {
+      manager.dispose();
+    },
   };
 }

@@ -6,6 +6,7 @@ export interface PaparazziSnapshot {
   headline: string;
   caption: string;
   timestamp: string;
+  mode?: 'paparazzi' | 'photobooth';
 }
 
 const HEADLINES = [
@@ -43,8 +44,23 @@ export class PaparazziStudio {
   private readonly rtHeight = 460;
   private readonly pixelBuffer: Uint8Array;
 
+  // Reusable 2D composition canvases (zero allocation per capture)
+  private readonly photoCanvas: HTMLCanvasElement;
+  private readonly photoCtx: CanvasRenderingContext2D;
+  private readonly photoImgData: ImageData;
+  private readonly cardCanvas: HTMLCanvasElement;
+  private readonly cardCtx: CanvasRenderingContext2D;
+  private readonly stripCanvas: HTMLCanvasElement;
+  private readonly stripCtx: CanvasRenderingContext2D;
+
+  // Toggleable studio backdrops
+  private readonly paparazziBackdrop: THREE.Group;
+  private readonly photoBoothBackdrop: THREE.Group;
+  private readonly ownedTextures: THREE.Texture[] = [];
+
   // Dynamic avatar & costume parts
   private readonly avatarRoot: THREE.Group;
+  private readonly headGroup: THREE.Group;
   private readonly rightArmGroup: THREE.Group;
   private readonly leftArmGroup: THREE.Group;
   private readonly drinkGroup: THREE.Group;
@@ -91,6 +107,23 @@ export class PaparazziStudio {
     });
     this.pixelBuffer = new Uint8Array(this.rtWidth * this.rtHeight * 4);
 
+    // Preallocate reusable 2D canvases
+    this.photoCanvas = document.createElement('canvas');
+    this.photoCanvas.width = this.rtWidth;
+    this.photoCanvas.height = this.rtHeight;
+    this.photoCtx = this.photoCanvas.getContext('2d')!;
+    this.photoImgData = this.photoCtx.createImageData(this.rtWidth, this.rtHeight);
+
+    this.cardCanvas = document.createElement('canvas');
+    this.cardCanvas.width = 540;
+    this.cardCanvas.height = 660;
+    this.cardCtx = this.cardCanvas.getContext('2d')!;
+
+    this.stripCanvas = document.createElement('canvas');
+    this.stripCanvas.width = 420;
+    this.stripCanvas.height = 1120;
+    this.stripCtx = this.stripCanvas.getContext('2d')!;
+
     // Dramatic red-carpet paparazzi studio lighting (clear face visibility + vibrant club rims)
     const hemi = new THREE.HemisphereLight(0xa090ff, 0x261536, 1.25);
     this.scene.add(hemi);
@@ -111,10 +144,16 @@ export class PaparazziStudio {
     warmBack.position.set(0, 2.4, -1.6);
     this.scene.add(warmBack);
 
-    this.buildBackdrop(textures);
+    this.paparazziBackdrop = this.buildBackdrop(textures);
+    this.scene.add(this.paparazziBackdrop);
+
+    this.photoBoothBackdrop = this.buildPhotoBoothBackdrop(textures);
+    this.photoBoothBackdrop.visible = false;
+    this.scene.add(this.photoBoothBackdrop);
 
     const built = this.buildPlayerAvatar();
     this.avatarRoot = built.root;
+    this.headGroup = built.headGroup;
     this.rightArmGroup = built.rightArmGroup;
     this.leftArmGroup = built.leftArmGroup;
     this.drinkGroup = built.drinkGroup;
@@ -140,7 +179,8 @@ export class PaparazziStudio {
     this.scene.add(this.avatarRoot);
   }
 
-  private buildBackdrop(textures: TextureLibrary): void {
+  private buildBackdrop(textures: TextureLibrary): THREE.Group {
+    const group = new THREE.Group();
     const wall = new THREE.Mesh(
       new THREE.PlaneGeometry(7.2, 4.8),
       new THREE.MeshStandardMaterial({
@@ -152,7 +192,7 @@ export class PaparazziStudio {
       })
     );
     wall.position.set(0, 1.5, -2.0);
-    this.scene.add(wall);
+    group.add(wall);
 
     const marqueeTex = textures.signTexture('VELVET PULSE', '#ff2a9d', '#0b0618', 1024, 256);
     const marquee = new THREE.Mesh(
@@ -160,16 +200,16 @@ export class PaparazziStudio {
       new THREE.MeshBasicMaterial({ map: marqueeTex })
     );
     marquee.position.set(0, 2.12, -1.92);
-    this.scene.add(marquee);
+    group.add(marquee);
 
     const cyanBarMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
     const leftBar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 2.6, 0.035), cyanBarMat);
     leftBar.position.set(-1.38, 1.35, -1.85);
-    this.scene.add(leftBar);
+    group.add(leftBar);
 
     const rightBar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 2.6, 0.035), cyanBarMat);
     rightBar.position.set(1.38, 1.35, -1.85);
-    this.scene.add(rightBar);
+    group.add(rightBar);
 
     const brassMat = new THREE.MeshStandardMaterial({
       color: 0xd9a84e,
@@ -179,11 +219,11 @@ export class PaparazziStudio {
     for (const sx of [-1.05, 1.05]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 1.0, 12), brassMat);
       post.position.set(sx, 0.52, -0.92);
-      this.scene.add(post);
+      group.add(post);
 
       const finial = new THREE.Mesh(new THREE.SphereGeometry(0.048, 12, 10), brassMat);
       finial.position.set(sx, 1.04, -0.92);
-      this.scene.add(finial);
+      group.add(finial);
     }
 
     const ropeCurve = new THREE.CatmullRomCurve3([
@@ -199,7 +239,7 @@ export class PaparazziStudio {
         metalness: 0.05,
       })
     );
-    this.scene.add(rope);
+    group.add(rope);
 
     const bokehData: Array<[number, number, number, number, number]> = [
       [-1.3, 1.95, -1.5, 0.14, 0xff2a9d],
@@ -222,8 +262,72 @@ export class PaparazziStudio {
         })
       );
       orb.position.set(bx, by, bz);
-      this.scene.add(orb);
+      group.add(orb);
     }
+    return group;
+  }
+
+  private buildPhotoBoothBackdrop(textures: TextureLibrary): THREE.Group {
+    const group = new THREE.Group();
+
+    // Plush indigo-violet photo booth curtain pleats
+    const curtainMat = new THREE.MeshStandardMaterial({
+      map: textures.velvet,
+      color: 0x4b165e,
+      roughness: 0.85,
+      metalness: 0.06,
+    });
+    const pleatGeo = new THREE.CylinderGeometry(0.16, 0.16, 3.6, 12);
+    for (let i = -8; i <= 8; i++) {
+      const pleat = new THREE.Mesh(pleatGeo, curtainMat);
+      pleat.position.set(i * 0.24, 1.55, -1.55 - (i % 2 === 0 ? 0.05 : 0));
+      group.add(pleat);
+    }
+
+    // Neon glowing ring halo behind subject
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.68, 0.018, 10, 40),
+      new THREE.MeshBasicMaterial({ color: 0x00e5ff })
+    );
+    ring.position.set(0, 1.56, -1.25);
+    group.add(ring);
+
+    const innerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.58, 0.012, 8, 36),
+      new THREE.MeshBasicMaterial({ color: 0xff2a9d })
+    );
+    innerRing.position.set(0, 1.56, -1.23);
+    group.add(innerRing);
+
+    const boothSignTex = textures.signTexture('PHOTO BOOTH', '#00e5ff', '#120624', 512, 128);
+    const boothSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.45, 0.36),
+      new THREE.MeshBasicMaterial({ map: boothSignTex })
+    );
+    boothSign.position.set(0, 2.28, -1.2);
+    group.add(boothSign);
+
+    // Twinkling arcade fairy-light bokeh dots
+    const dotGeo = new THREE.CircleGeometry(0.055, 14);
+    const sparkColors = [0xff2a9d, 0x00e5ff, 0xffc83d, 0xa855f7];
+    for (let i = 0; i < 14; i++) {
+      const angle = (i / 14) * Math.PI * 2;
+      const rad = 0.82 + (i % 3) * 0.16;
+      const dot = new THREE.Mesh(
+        dotGeo,
+        new THREE.MeshBasicMaterial({
+          color: sparkColors[i % sparkColors.length],
+          transparent: true,
+          opacity: 0.58,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      dot.position.set(Math.cos(angle) * rad, 1.5 + Math.sin(angle) * rad * 0.72, -1.18);
+      group.add(dot);
+    }
+
+    return group;
   }
 
   private buildPlayerAvatar() {
@@ -681,6 +785,7 @@ export class PaparazziStudio {
 
     return {
       root,
+      headGroup,
       rightArmGroup,
       leftArmGroup,
       drinkGroup,
@@ -808,6 +913,7 @@ export class PaparazziStudio {
 
     const badgeTex = new THREE.CanvasTexture(c);
     badgeTex.colorSpace = THREE.SRGBColorSpace;
+    this.ownedTextures.push(badgeTex);
     const card = new THREE.Mesh(
       new THREE.BoxGeometry(0.072, 0.1, 0.008),
       new THREE.MeshStandardMaterial({
@@ -825,9 +931,8 @@ export class PaparazziStudio {
     return group;
   }
 
-  capture(loadout: PlayerLoadout, customHeadline?: string): PaparazziSnapshot {
+  private syncAvatarToLoadout(loadout: PlayerLoadout): void {
     this.applyCostume(loadout.costume);
-    this.avatarRoot.rotation.y = (Math.random() - 0.5) * 0.16;
 
     if (loadout.drink && loadout.drink.sipsRemaining > 0) {
       this.drinkGroup.visible = true;
@@ -863,13 +968,13 @@ export class PaparazziStudio {
       loadout.hasBackstagePass && !loadout.hasVipPass ? -0.048 : 0;
 
     this.shadesGroup.visible = loadout.hasShades;
-    // Show draped overcoat only on tux/velvet when coat isn't checked so Cyber Rave / Street Icon / Gold shine cleanly
     const showOvercoat =
       !loadout.coatChecked &&
       (loadout.costume === 'midnight-tux' || loadout.costume === 'velvet-glamour');
     this.overcoatGroup.visible = showOvercoat;
+  }
 
-    // Render offscreen portrait using existing WebGLRenderer
+  private renderToPhotoCanvas(): void {
     const prevTarget = this.renderer.getRenderTarget();
     const prevAutoClear = this.renderer.autoClear;
     this.renderer.autoClear = true;
@@ -887,12 +992,7 @@ export class PaparazziStudio {
     this.renderer.setRenderTarget(prevTarget);
     this.renderer.autoClear = prevAutoClear;
 
-    const photoCanvas = document.createElement('canvas');
-    photoCanvas.width = this.rtWidth;
-    photoCanvas.height = this.rtHeight;
-    const pCtx = photoCanvas.getContext('2d')!;
-    const imgData = pCtx.createImageData(this.rtWidth, this.rtHeight);
-    const dst = imgData.data;
+    const dst = this.photoImgData.data;
     const src = this.pixelBuffer;
     const rowStride = this.rtWidth * 4;
 
@@ -906,14 +1006,55 @@ export class PaparazziStudio {
         dst[dstRow + x + 3] = 255;
       }
     }
-    pCtx.putImageData(imgData, 0, 0);
+    this.photoCtx.putImageData(this.photoImgData, 0, 0);
+  }
 
-    const cardW = 540;
-    const cardH = 660;
-    const card = document.createElement('canvas');
-    card.width = cardW;
-    card.height = cardH;
-    const ctx = card.getContext('2d')!;
+  private formatTimestamp(): string {
+    const now = new Date();
+    const h24 = now.getHours();
+    const ampm = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 || 12;
+    const hh = String(h12).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm} ${ampm}`;
+  }
+
+  private buildCaption(loadout: PlayerLoadout): string {
+    const carriedItems: string[] = [`Look: ${COSTUME_LABELS[loadout.costume]}`];
+    if (loadout.drink && loadout.drink.sipsRemaining > 0) {
+      carriedItems.push(
+        `${loadout.drink.name} (${loadout.drink.sipsRemaining}/${loadout.drink.maxSips} sips)`
+      );
+    }
+    if (loadout.hasGlowstick) carriedItems.push('Glowstick');
+    if (loadout.hasVipPass) carriedItems.push('VIP Pass');
+    if (loadout.hasBackstagePass) carriedItems.push('Artist Pass');
+    if (loadout.hasShades) carriedItems.push('Club Shades');
+    if (loadout.coatChecked && loadout.coatTicketNumber !== null) {
+      carriedItems.push(`Coat #${loadout.coatTicketNumber}`);
+    }
+    if (loadout.romancePartner) {
+      carriedItems.push(`♥ ${loadout.romancePartner}`);
+    }
+    return `Spotted: ${carriedItems.join(' • ')}`;
+  }
+
+  capture(loadout: PlayerLoadout, customHeadline?: string): PaparazziSnapshot {
+    this.paparazziBackdrop.visible = true;
+    this.photoBoothBackdrop.visible = false;
+    this.camera.position.set(0.08, 1.44, 2.38);
+    this.camera.lookAt(0, 1.32, 0);
+    this.headGroup.rotation.set(-0.015, -0.06, 0);
+
+    this.syncAvatarToLoadout(loadout);
+    this.avatarRoot.rotation.y = (Math.random() - 0.5) * 0.16;
+
+    this.renderToPhotoCanvas();
+
+    const cardW = this.cardCanvas.width;
+    const cardH = this.cardCanvas.height;
+    const ctx = this.cardCtx;
+    ctx.clearRect(0, 0, cardW, cardH);
 
     const paperGrad = ctx.createLinearGradient(0, 0, cardW, cardH);
     paperGrad.addColorStop(0, '#faf8f5');
@@ -929,7 +1070,7 @@ export class PaparazziStudio {
     const padY = 28;
     const frameW = cardW - padX * 2;
     const frameH = 460;
-    ctx.drawImage(photoCanvas, padX, padY, frameW, frameH);
+    ctx.drawImage(this.photoCanvas, padX, padY, frameW, frameH);
 
     const flare = ctx.createRadialGradient(
       padX + frameW * 0.82,
@@ -962,14 +1103,7 @@ export class PaparazziStudio {
     ctx.lineWidth = 2;
     ctx.strokeRect(padX, padY, frameW, frameH);
 
-    // 12-hour formatted timestamp
-    const now = new Date();
-    const h24 = now.getHours();
-    const ampm = h24 >= 12 ? 'PM' : 'AM';
-    const h12 = h24 % 12 || 12;
-    const hh = String(h12).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const timestamp = `${hh}:${mm} ${ampm}`;
+    const timestamp = this.formatTimestamp();
 
     ctx.save();
     ctx.fillStyle = 'rgba(255, 42, 157, 0.92)';
@@ -994,34 +1128,24 @@ export class PaparazziStudio {
         ? `NEW COUPLE ALERT! SPOTTED WITH ${loadout.romancePartner.toUpperCase()}!`
         : HEADLINES[this.headlineIdx++ % HEADLINES.length]);
 
-    const carriedItems: string[] = [`Look: ${COSTUME_LABELS[loadout.costume]}`];
-    if (loadout.drink && loadout.drink.sipsRemaining > 0) {
-      carriedItems.push(
-        `${loadout.drink.name} (${loadout.drink.sipsRemaining}/${loadout.drink.maxSips} sips)`
-      );
-    }
-    if (loadout.hasGlowstick) carriedItems.push('Neon Glowstick');
-    if (loadout.hasVipPass) carriedItems.push('VIP Pass');
-    if (loadout.hasBackstagePass) carriedItems.push('Backstage Artist Pass');
-    if (loadout.hasShades) carriedItems.push('Club Shades');
-    if (loadout.coatChecked && loadout.coatTicketNumber !== null) {
-      carriedItems.push(`Coat Ticket #${loadout.coatTicketNumber} (Left Coat Inside!)`);
-    }
-    if (loadout.romancePartner) {
-      carriedItems.push(`Romance: ${loadout.romancePartner} ♥`);
-    }
-
-    const caption = `Spotted: ${carriedItems.join(' • ')}`;
+    const caption = this.buildCaption(loadout);
 
     ctx.fillStyle = '#140d24';
     ctx.font = '800 18.5px "Orbitron", "Inter", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText(headline, cardW * 0.5, padY + frameH + 20, cardW - 48);
+    ctx.fillText(headline, cardW * 0.5, padY + frameH + 18, cardW - 48);
 
+    // Auto-fit & clamp caption to max 3 lines so full loadouts never collide with the bottom rule
     ctx.fillStyle = '#473d5e';
-    ctx.font = '500 13px "Inter", sans-serif';
-    this.drawWrappedText(ctx, caption, cardW * 0.5, padY + frameH + 52, cardW - 60, 19);
+    this.drawFittedWrappedText(
+      ctx,
+      caption,
+      cardW * 0.5,
+      padY + frameH + 48,
+      cardW - 56,
+      cardH - 44 - (padY + frameH + 48)
+    );
 
     const ruleGrad = ctx.createLinearGradient(padX, 0, cardW - padX, 0);
     ruleGrad.addColorStop(0, '#ff2a9d');
@@ -1035,36 +1159,264 @@ export class PaparazziStudio {
     ctx.fillText('#VELVETPULSEAFTERDARK', cardW * 0.5, cardH - 25);
 
     return {
-      dataUrl: card.toDataURL('image/png'),
+      dataUrl: this.cardCanvas.toDataURL('image/png'),
       headline,
       caption,
       timestamp,
+      mode: 'paparazzi',
     };
   }
 
-  private drawWrappedText(
+  capturePhotoBoothStrip(loadout: PlayerLoadout): PaparazziSnapshot {
+    this.paparazziBackdrop.visible = false;
+    this.photoBoothBackdrop.visible = true;
+    this.syncAvatarToLoadout(loadout);
+
+    const stripW = this.stripCanvas.width;
+    const stripH = this.stripCanvas.height;
+    const ctx = this.stripCtx;
+    ctx.clearRect(0, 0, stripW, stripH);
+
+    // Glossy midnight-velvet arcade photo strip backing
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, stripH);
+    bgGrad.addColorStop(0, '#140b24');
+    bgGrad.addColorStop(0.5, '#0c0719');
+    bgGrad.addColorStop(1, '#190b2a');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, stripW, stripH);
+
+    // Neon border frame
+    const borderGrad = ctx.createLinearGradient(0, 0, stripW, stripH);
+    borderGrad.addColorStop(0, '#00e5ff');
+    borderGrad.addColorStop(0.5, '#ff2a9d');
+    borderGrad.addColorStop(1, '#ffc83d');
+    ctx.strokeStyle = borderGrad;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, stripW - 8, stripH - 8);
+
+    // Header banner
+    ctx.fillStyle = '#00e5ff';
+    ctx.font = '800 15px "Orbitron", "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('NEON ARCADE • PHOTO BOOTH', stripW * 0.5, 32);
+
+    const poses: Array<{
+      bodyYaw: number;
+      headYaw: number;
+      headRoll: number;
+      camX: number;
+      camZ: number;
+      rightArmRaise: number;
+      leftArmRaise: number;
+      tint: string;
+      tag: string;
+    }> = [
+      {
+        bodyYaw: -0.1,
+        headYaw: 0.08,
+        headRoll: 0.05,
+        camX: 0.06,
+        camZ: 2.15,
+        rightArmRaise: -0.25,
+        leftArmRaise: 0.25,
+        tint: 'rgba(0, 229, 255, 0.07)',
+        tag: '01 • CLASSIC',
+      },
+      {
+        bodyYaw: 0.16,
+        headYaw: -0.14,
+        headRoll: -0.1,
+        camX: -0.08,
+        camZ: 2.02,
+        rightArmRaise: -0.58,
+        leftArmRaise: -0.42,
+        tint: 'rgba(255, 42, 157, 0.14)',
+        tag: '02 • CHEERS',
+      },
+      {
+        bodyYaw: -0.18,
+        headYaw: 0.2,
+        headRoll: 0.11,
+        camX: 0.1,
+        camZ: 1.94,
+        rightArmRaise: -0.15,
+        leftArmRaise: -0.68,
+        tint: 'rgba(157, 78, 221, 0.16)',
+        tag: '03 • CYBER POP',
+      },
+      {
+        bodyYaw: 0.04,
+        headYaw: -0.05,
+        headRoll: -0.04,
+        camX: 0,
+        camZ: 2.22,
+        rightArmRaise: -0.4,
+        leftArmRaise: -0.35,
+        tint: 'rgba(255, 200, 61, 0.12)',
+        tag: '04 • AFTER HOURS',
+      },
+    ];
+
+    const padX = 28;
+    const frameW = stripW - padX * 2;
+    const frameH = 228;
+    const startY = 58;
+    const gapY = 18;
+
+    for (let i = 0; i < poses.length; i++) {
+      const p = poses[i];
+      this.avatarRoot.rotation.y = p.bodyYaw;
+      this.headGroup.rotation.set(-0.02, p.headYaw, p.headRoll);
+      this.rightArmGroup.rotation.x = p.rightArmRaise;
+      this.leftArmGroup.rotation.x = p.leftArmRaise;
+      this.camera.position.set(p.camX, 1.48, p.camZ);
+      this.camera.lookAt(0, 1.4, 0);
+
+      this.renderToPhotoCanvas();
+
+      const y = startY + i * (frameH + gapY);
+      // Draw center-cropped portrait frame
+      ctx.drawImage(
+        this.photoCanvas,
+        0,
+        36,
+        this.rtWidth,
+        this.rtHeight - 108,
+        padX,
+        y,
+        frameW,
+        frameH
+      );
+
+      // Subtle per-frame photobooth color wash
+      ctx.fillStyle = p.tint;
+      ctx.fillRect(padX, y, frameW, frameH);
+
+      // Clean white glossy inner frame
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(padX, y, frameW, frameH);
+
+      // Frame stamp tag
+      ctx.fillStyle = 'rgba(8, 6, 18, 0.72)';
+      ctx.fillRect(padX + 8, y + frameH - 24, 114, 18);
+      ctx.fillStyle = '#f5f3ff';
+      ctx.font = '700 10px "Orbitron", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(p.tag, padX + 14, y + frameH - 15);
+    }
+
+    // Restore paparazzi backdrop & default camera/head pose
+    this.paparazziBackdrop.visible = true;
+    this.photoBoothBackdrop.visible = false;
+    this.headGroup.rotation.set(-0.015, -0.06, 0);
+    this.camera.position.set(0.08, 1.44, 2.38);
+    this.camera.lookAt(0, 1.32, 0);
+
+    const timestamp = this.formatTimestamp();
+    const footerY = startY + poses.length * (frameH + gapY) + 12;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 13px "Orbitron", "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(
+      `VELVET PULSE • ${COSTUME_LABELS[loadout.costume].toUpperCase()}`,
+      stripW * 0.5,
+      footerY
+    );
+
+    ctx.fillStyle = '#ff66b2';
+    ctx.font = '600 11px monospace';
+    ctx.fillText(`4-FRAME STRIP · ${timestamp}`, stripW * 0.5, footerY + 24);
+
+    const headline = loadout.romancePartner
+      ? `ARCADE PHOTO BOOTH STRIP · ♥ ${loadout.romancePartner.toUpperCase()}`
+      : 'NEON ARCADE 4-FRAME PHOTO BOOTH STRIP!';
+    const caption = this.buildCaption(loadout);
+
+    return {
+      dataUrl: this.stripCanvas.toDataURL('image/png'),
+      headline,
+      caption,
+      timestamp,
+      mode: 'photobooth',
+    };
+  }
+
+  private drawFittedWrappedText(
     ctx: CanvasRenderingContext2D,
     text: string,
     centerX: number,
     startY: number,
     maxWidth: number,
-    lineHeight: number
+    maxHeight: number
   ): void {
     const words = text.split(' ');
-    let line = '';
-    let y = startY;
-    for (let i = 0; i < words.length; i++) {
-      const candidate = line ? `${line} ${words[i]}` : words[i];
-      if (ctx.measureText(candidate).width > maxWidth && line) {
-        ctx.fillText(line, centerX, y);
-        line = words[i];
-        y += lineHeight;
-      } else {
-        line = candidate;
+    const fontSizes = [13, 12, 11, 10.5];
+    let chosenFontSize = 10.5;
+    let chosenLines: string[] = [];
+
+    for (const fontSize of fontSizes) {
+      const lineHeight = Math.round(fontSize * 1.42);
+      const maxLines = Math.max(1, Math.floor(maxHeight / lineHeight));
+      ctx.font = `500 ${fontSize}px "Inter", sans-serif`;
+
+      const lines: string[] = [];
+      let line = '';
+      for (let i = 0; i < words.length; i++) {
+        const candidate = line ? `${line} ${words[i]}` : words[i];
+        if (ctx.measureText(candidate).width > maxWidth && line) {
+          lines.push(line);
+          line = words[i];
+        } else {
+          line = candidate;
+        }
+      }
+      if (line) lines.push(line);
+
+      chosenFontSize = fontSize;
+      chosenLines = lines;
+      if (lines.length <= maxLines) {
+        break;
       }
     }
-    if (line) {
-      ctx.fillText(line, centerX, y);
+
+    const lineHeight = Math.round(chosenFontSize * 1.42);
+    const maxLines = Math.max(1, Math.floor(maxHeight / lineHeight));
+    ctx.font = `500 ${chosenFontSize}px "Inter", sans-serif`;
+
+    if (chosenLines.length > maxLines) {
+      chosenLines = chosenLines.slice(0, maxLines);
+      let last = chosenLines[maxLines - 1];
+      while (last.length > 4 && ctx.measureText(`${last}…`).width > maxWidth) {
+        last = last.slice(0, -1).trimEnd();
+      }
+      chosenLines[maxLines - 1] = `${last}…`;
     }
+
+    for (let i = 0; i < chosenLines.length; i++) {
+      ctx.fillText(chosenLines[i], centerX, startY + i * lineHeight);
+    }
+  }
+
+  dispose(): void {
+    this.renderTarget.dispose();
+    for (const tex of this.ownedTextures) {
+      tex.dispose();
+    }
+    this.ownedTextures.length = 0;
+    this.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry?.dispose();
+        if (Array.isArray(obj.material)) {
+          for (const m of obj.material) m.dispose();
+        } else {
+          obj.material?.dispose();
+        }
+      }
+    });
   }
 }

@@ -2,7 +2,7 @@ export const PLAYER_EYE_HEIGHT = 1.68;
 export const PLAYER_RADIUS = 0.38;
 export const MEZZANINE_Y = 3.2;
 
-export const PLAYER_SPAWN = { x: 0, y: 1.68, z: 21.5 } as const;
+export const PLAYER_SPAWN = { x: 0, y: 1.68, z: 14.8 } as const;
 
 export const WORLD_BOUNDS = {
   minX: -23.2,

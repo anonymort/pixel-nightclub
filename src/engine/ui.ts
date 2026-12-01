@@ -1,8 +1,11 @@
 import type {
+  AcousticZone,
   AudioReactiveState,
   CostumeId,
   HeldDrinkState,
   IntoxicationState,
+  MilestoneId,
+  NightStats,
   PlayerLoadout,
 } from '../types';
 import type { PaparazziSnapshot } from './paparazzi';
@@ -12,10 +15,24 @@ export interface UICallbacks {
   onResume: () => void;
   onToggleMute: () => boolean;
   onVolumeChange: (v: number) => void;
+  onSensitivityChange: (s: number) => void;
+  onToggleInvertY: () => boolean;
+  onToggleComfortMode: () => boolean;
   onCycleTrack: () => string;
   onToggleQuality: () => boolean;
   onDismissPaparazzi: (wasGameOver: boolean) => void;
   onSelectCostume: (costume: CostumeId) => void;
+  onCycleCostume: () => CostumeId;
+  onToggleMap: () => void;
+  onCloseArcade: (finalScore: number, highScore: number) => void;
+  onArcadeHitSfx: () => void;
+  onPlayAgain: () => void;
+  onTouchMove: (x: number, y: number) => void;
+  onTouchLook: (dx: number, dy: number) => void;
+  onTouchInteract: () => void;
+  onTouchSip: () => void;
+  onTouchDance: () => void;
+  onTouchPause: () => void;
 }
 
 interface ActiveToast {
@@ -25,6 +42,57 @@ interface ActiveToast {
   removeTimer?: number;
 }
 
+const ARCADE_STORAGE_KEY = 'velvet-pulse-arcade-hi';
+
+const MILESTONE_META: ReadonlyArray<{ id: MilestoneId; label: string }> = [
+  { id: 'coat-check', label: 'Check Coat at Vestibule' },
+  { id: 'vip-access', label: 'Unlock VIP Lounge' },
+  { id: 'partner-dance', label: 'Dance with a Partner' },
+  { id: 'romance', label: 'Spark a Club Romance' },
+  { id: 'dmx-console', label: 'Control Balcony DMX' },
+  { id: 'ruby-scratch', label: 'Scratch Ruby Vinyl' },
+  { id: 'ramen', label: 'Eat Midnight Ramen' },
+  { id: 'vinyl-secret', label: 'Dig Hidden Vinyl Track' },
+  { id: 'arcade-play', label: 'Play Neon Arcade' },
+  { id: 'all-zones', label: 'Visit All 7 Club Zones' },
+];
+
+const ZONE_DIRECTORY: ReadonlyArray<{ id: AcousticZone; name: string; floor: string }> = [
+  { id: 'exterior', name: 'City Boulevard & Storefronts', floor: 'L1' },
+  { id: 'vestibule', name: 'Soundlock & Coatroom', floor: 'L1' },
+  { id: 'interior', name: 'Main Floor, Bar, DJ & VIP', floor: 'L1' },
+  { id: 'arcade', name: 'Neon Arcade & Photo Booth', floor: 'L1' },
+  { id: 'ruby', name: 'The Ruby Room (Techno Vault)', floor: 'L1' },
+  { id: 'backrooms', name: 'Backstage & Restrooms', floor: 'L1' },
+  { id: 'mezzanine', name: 'Sky Lounge & DMX Balcony', floor: 'L2' },
+];
+
+const COSTUME_NAMES: Record<CostumeId, string> = {
+  'midnight-tux': 'Midnight Tux',
+  'cyber-rave': 'Cyber Rave',
+  'velvet-glamour': 'Velvet Glamour',
+  'street-icon': 'Street Icon',
+  'after-hours-gold': 'After-Hours Gold',
+};
+
+function readStoredHighScore(): number {
+  try {
+    const raw = window.localStorage.getItem(ARCADE_STORAGE_KEY);
+    const parsed = raw ? parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeStoredHighScore(score: number): void {
+  try {
+    window.localStorage.setItem(ARCADE_STORAGE_KEY, String(Math.max(0, Math.round(score))));
+  } catch {
+    // Ignore private-browsing storage errors
+  }
+}
+
 export class ClubUI {
   private readonly root: HTMLElement;
   private readonly landingEl: HTMLElement;
@@ -32,6 +100,13 @@ export class ClubUI {
   private readonly reticleEl: HTMLElement;
   private readonly interactEl: HTMLElement;
   private readonly interactLabelEl: HTMLElement;
+  private readonly nightClockEl: HTMLElement;
+  private readonly nightPhaseEl: HTMLElement;
+  private readonly stampToggleEl: HTMLButtonElement;
+  private readonly stampCountEl: HTMLElement;
+  private readonly stampDrawerEl: HTMLElement;
+  private readonly stampListEl: HTMLElement;
+  private readonly stampZonesEl: HTMLElement;
   private readonly buzzMeterEl: HTMLElement;
   private readonly buzzTextEl: HTMLElement;
   private readonly buzzStageEl: HTMLElement;
@@ -39,6 +114,7 @@ export class ClubUI {
   private readonly buzzSoberEl: HTMLElement;
   private readonly danceBadgeEl: HTMLElement;
   private readonly danceBadgeTextEl: HTMLElement;
+  private readonly shadesVisorEl: HTMLElement;
   private readonly costumeBtns: HTMLButtonElement[] = [];
   private readonly loadoutTrayEl: HTMLElement;
   private readonly drinkPillEl: HTMLElement;
@@ -53,32 +129,73 @@ export class ClubUI {
   private readonly pauseEl: HTMLElement;
   private readonly qualityBtnEl: HTMLButtonElement;
   private readonly muteBtnEl: HTMLButtonElement;
+  private readonly sensValEl: HTMLElement;
+  private readonly invertYBtnEl: HTMLButtonElement;
+  private readonly comfortBtnEl: HTMLButtonElement;
   private readonly flashOverlayEl: HTMLElement;
   private readonly paparazziModalEl: HTMLElement;
+  private readonly paparazziBadgeEl: HTMLElement;
   private readonly paparazziImgEl: HTMLImageElement;
   private readonly paparazziHeadlineEl: HTMLElement;
   private readonly paparazziCaptionEl: HTMLElement;
   private readonly paparazziSaveEl: HTMLAnchorElement;
   private readonly paparazziCloseBtnEl: HTMLButtonElement;
   private readonly gameOverEl: HTMLElement;
+  private readonly gameOverCardEl: HTMLElement;
+  private readonly gameOverBadgeEl: HTMLElement;
+  private readonly gameOverTitleEl: HTMLElement;
   private readonly gameOverImgEl: HTMLImageElement;
   private readonly gameOverSummaryEl: HTMLElement;
+  private readonly gameOverStatsEl: HTMLElement;
   private readonly gameOverItemsEl: HTMLElement;
+  private readonly gameOverQuoteEl: HTMLElement;
+  private readonly gameOverSaveEl: HTMLAnchorElement;
+  private readonly mapModalEl: HTMLElement;
+  private readonly mapPlayerDotEl: SVGElement;
+  private readonly mapFloorLabelEl: HTMLElement;
+  private readonly mapZoneListEl: HTMLElement;
+  private readonly arcadeModalEl: HTMLElement;
+  private readonly arcadeTitleEl: HTMLElement;
+  private readonly arcadeBeatCounterEl: HTMLElement;
+  private readonly arcadeScoreEl: HTMLElement;
+  private readonly arcadeHighEl: HTMLElement;
+  private readonly arcadeCursorEl: HTMLElement;
+  private readonly arcadeFeedbackEl: HTMLElement;
+  private readonly arcadeHitBtnEl: HTMLButtonElement;
+  private readonly arcadeReplayBtnEl: HTMLButtonElement;
+  private readonly touchControlsEl: HTMLElement;
 
   private readonly callbacks: UICallbacks;
   private entered = false;
   private paparazziIsGameOver = false;
   private activeToasts: ActiveToast[] = [];
   private flashTimer: number | null = null;
+  private stampOpen = false;
+  private comfortMode = false;
+
+  // 5-Beat Arcade Rhythm mini-game state
+  private arcadeOpen = false;
+  private arcadeFinished = false;
+  private arcadeScore = 0;
+  private arcadeHighScore = readStoredHighScore();
+  private arcadeCombo = 0;
+  private arcadeBeatIndex = 0;
+  private readonly arcadeTotalBeats = 5;
+  private arcadeLastBeatPhase = 0;
+  private arcadeFallbackPhase = 0;
+  private arcadeLastHitTs = 0;
+  private arcadeCabinetName = 'NEON ARCADE';
+
+  private readonly cleanupFns: Array<() => void> = [];
 
   constructor(root: HTMLElement, callbacks: UICallbacks) {
     this.root = root;
     this.callbacks = callbacks;
     this.root.innerHTML = `
-      <div class="vp-landing" id="vp-landing">
+      <div class="vp-landing" id="vp-landing" role="dialog" aria-modal="true" aria-labelledby="vp-landing-title">
         <div class="vp-landing-card">
           <div class="vp-badge">First-Person 3D Nightclub Simulation</div>
-          <h1 class="vp-title">VELVET PULSE</h1>
+          <h1 class="vp-title" id="vp-landing-title">VELVET PULSE</h1>
           <p class="vp-subtitle">
             Step off the rain-slicked city street, explore the main floor, Sky Lounge, Neon Arcade,
             and Ruby Room, dance with clubbers, pace your cocktails, and pose for the paparazzi.
@@ -108,16 +225,21 @@ export class ClubUI {
               </button>
             </div>
           </div>
-          <button class="vp-enter-btn" id="vp-enter-btn">Enter the Night</button>
+          <button type="button" class="vp-enter-btn" id="vp-enter-btn">Enter the Night</button>
           <div class="vp-controls-strip">
             <span><kbd class="vp-key">W A S D</kbd> Move</span>
             <span><kbd class="vp-key">SHIFT</kbd> Sprint</span>
             <span><kbd class="vp-key">E</kbd> Interact</span>
             <span><kbd class="vp-key">V</kbd> Dance</span>
             <span><kbd class="vp-key">F</kbd> Sip</span>
-            <span><kbd class="vp-key">T</kbd> Track</span>
+            <span><kbd class="vp-key">TAB</kbd> Map</span>
           </div>
         </div>
+      </div>
+
+      <div class="vp-shades-visor" id="vp-shades-visor" aria-hidden="true">
+        <div class="vp-visor-frame"></div>
+        <div class="vp-visor-tag">NEON VISOR · [G] Toggle</div>
       </div>
 
       <div class="vp-hud" id="vp-hud">
@@ -128,15 +250,36 @@ export class ClubUI {
           <span id="vp-interact-label">Interact</span>
         </div>
 
-        <div class="vp-buzz-meter" id="vp-buzz-meter">
-          <div class="vp-buzz-header">
-            <span class="vp-buzz-count" id="vp-buzz-text">0.0 / 10 DRINKS</span>
-            <span class="vp-buzz-stage" id="vp-buzz-stage">SOBER</span>
+        <div class="vp-top-left-stack">
+          <div class="vp-night-bar">
+            <div class="vp-clock-pill">
+              <span class="vp-clock-time" id="vp-night-clock">11:00 PM</span>
+              <span class="vp-clock-phase" id="vp-night-phase">DOORS</span>
+            </div>
+            <button type="button" class="vp-stamp-toggle" id="vp-stamp-toggle" aria-expanded="false" aria-controls="vp-stamp-drawer">
+              <span id="vp-stamp-count">STAMPS 0/10</span>
+              <kbd class="vp-key">B</kbd>
+            </button>
           </div>
-          <div class="vp-buzz-track">
-            <div class="vp-buzz-fill" id="vp-buzz-fill"></div>
+
+          <div class="vp-stamp-drawer" id="vp-stamp-drawer" aria-label="Night Bucket List">
+            <div class="vp-stamp-drawer-head">
+              <span>NIGHT BUCKET LIST</span>
+              <span id="vp-stamp-zones">Zones 1/7</span>
+            </div>
+            <ul class="vp-stamp-list" id="vp-stamp-list"></ul>
           </div>
-          <div class="vp-buzz-sober" id="vp-buzz-sober">↓ Sobering up...</div>
+
+          <div class="vp-buzz-meter" id="vp-buzz-meter">
+            <div class="vp-buzz-header">
+              <span class="vp-buzz-count" id="vp-buzz-text">0.0 / 10 DRINKS</span>
+              <span class="vp-buzz-stage" id="vp-buzz-stage">SOBER</span>
+            </div>
+            <div class="vp-buzz-track">
+              <div class="vp-buzz-fill" id="vp-buzz-fill"></div>
+            </div>
+            <div class="vp-buzz-sober" id="vp-buzz-sober">↓ Sobering up...</div>
+          </div>
         </div>
 
         <div class="vp-dance-badge" id="vp-dance-badge">
@@ -144,9 +287,10 @@ export class ClubUI {
           <span id="vp-dance-badge-text">DANCING · [V] Stop</span>
         </div>
 
-        <div class="vp-toast-stack" id="vp-toast-stack"></div>
+        <div class="vp-toast-stack" id="vp-toast-stack" role="status" aria-live="polite"></div>
 
         <div class="vp-quick-hints">
+          <span><kbd class="vp-key">TAB</kbd> Map</span>
           <span><kbd class="vp-key">V</kbd> Dance</span>
           <span><kbd class="vp-key">T</kbd> Track</span>
           <span><kbd class="vp-key">M</kbd> <span id="vp-mute-badge">Audio On</span></span>
@@ -178,15 +322,29 @@ export class ClubUI {
             <kbd class="vp-key">F</kbd>
           </div>
         </div>
+
+        <div class="vp-touch-controls" id="vp-touch-controls" aria-label="Touch Controls">
+          <div class="vp-touch-stick" id="vp-touch-stick">
+            <div class="vp-touch-knob" id="vp-touch-knob"></div>
+          </div>
+          <div class="vp-touch-look" id="vp-touch-look">LOOK</div>
+          <div class="vp-touch-actions">
+            <button type="button" class="vp-touch-btn primary" id="vp-touch-interact">E</button>
+            <button type="button" class="vp-touch-btn" id="vp-touch-sip">SIP</button>
+            <button type="button" class="vp-touch-btn" id="vp-touch-dance">V</button>
+            <button type="button" class="vp-touch-btn" id="vp-touch-map">MAP</button>
+            <button type="button" class="vp-touch-btn" id="vp-touch-pause">II</button>
+          </div>
+        </div>
       </div>
 
       <div class="vp-flash-overlay" id="vp-flash-overlay"></div>
 
-      <div class="vp-paparazzi-modal" id="vp-paparazzi-modal">
+      <div class="vp-paparazzi-modal" id="vp-paparazzi-modal" role="dialog" aria-modal="true" aria-labelledby="vp-paparazzi-headline">
         <div class="vp-paparazzi-sheet">
-          <div class="vp-paparazzi-badge">PAPARAZZI EXCLUSIVE SNAPSHOT</div>
+          <div class="vp-paparazzi-badge" id="vp-paparazzi-badge">PAPARAZZI EXCLUSIVE SNAPSHOT</div>
           <div class="vp-polaroid-wrap">
-            <img id="vp-paparazzi-img" class="vp-polaroid-img" alt="Velvet Pulse Paparazzi Snapshot" />
+            <img id="vp-paparazzi-img" class="vp-polaroid-img" alt="Velvet Pulse Snapshot" />
           </div>
           <div class="vp-paparazzi-headline" id="vp-paparazzi-headline">CAUGHT LEAVING VELVET PULSE!</div>
           <div class="vp-paparazzi-caption" id="vp-paparazzi-caption"></div>
@@ -194,40 +352,154 @@ export class ClubUI {
             <a class="vp-pause-btn" id="vp-paparazzi-save" download="velvet-pulse-snapshot.png" href="#">
               Save Snapshot
             </a>
-            <button class="vp-pause-btn primary" id="vp-paparazzi-close">Back to the Night</button>
+            <button type="button" class="vp-pause-btn primary" id="vp-paparazzi-close">Back to the Night</button>
           </div>
         </div>
       </div>
 
-      <div class="vp-gameover" id="vp-gameover">
-        <div class="vp-gameover-card">
-          <div class="vp-gameover-badge">KICKED OUT · 10/10 DRINKS</div>
-          <h2 class="vp-gameover-title">NIGHT OVER</h2>
+      <div class="vp-gameover" id="vp-gameover" role="dialog" aria-modal="true" aria-labelledby="vp-gameover-title">
+        <div class="vp-gameover-card" id="vp-gameover-card">
+          <div class="vp-gameover-badge" id="vp-gameover-badge">KICKED OUT · 10/10 DRINKS</div>
+          <h2 class="vp-gameover-title" id="vp-gameover-title">NIGHT OVER</h2>
           <div class="vp-gameover-thumb-wrap">
-            <img id="vp-gameover-img" class="vp-gameover-thumb" alt="Kicked Out Polaroid Snapshot" />
+            <img id="vp-gameover-img" class="vp-gameover-thumb" alt="Night Snapshot" />
           </div>
           <div class="vp-gameover-summary" id="vp-gameover-summary">
             10.0 / 10 Drinks Consumed
           </div>
+          <div class="vp-gameover-stats" id="vp-gameover-stats"></div>
           <div class="vp-gameover-items" id="vp-gameover-items"></div>
-          <p class="vp-gameover-quote">
+          <p class="vp-gameover-quote" id="vp-gameover-quote">
             Security called you a cab. Velvet Pulse will see you next weekend.
           </p>
-          <button class="vp-enter-btn vp-play-again-btn" id="vp-play-again-btn">Play Again</button>
+          <div class="vp-paparazzi-actions">
+            <a class="vp-pause-btn" id="vp-gameover-save" download="velvet-pulse-night-recap.png" href="#">
+              Save Polaroid
+            </a>
+            <button type="button" class="vp-enter-btn vp-play-again-btn" id="vp-play-again-btn">Play Again</button>
+          </div>
         </div>
       </div>
 
-      <div class="vp-pause" id="vp-pause">
+      <div class="vp-map-modal" id="vp-map-modal" role="dialog" aria-modal="true" aria-labelledby="vp-map-title">
+        <div class="vp-map-card">
+          <div class="vp-map-head">
+            <div>
+              <div class="vp-badge" style="margin-bottom: 4px">VELVET PULSE · FLOORPLAN</div>
+              <h2 class="vp-map-title" id="vp-map-title">CLUB MAP & ZONE DIRECTORY</h2>
+            </div>
+            <span class="vp-map-floor-badge" id="vp-map-floor-label">LEVEL 1</span>
+          </div>
+          <div class="vp-map-body">
+            <svg class="vp-map-svg" viewBox="-25 -18 50 48" aria-label="Club architectural map">
+              <!-- Exterior street & sidewalks -->
+              <rect x="-24" y="10" width="48" height="18.5" rx="1" fill="#0d0e1a" stroke="#2c3152" stroke-width="0.35" />
+              <line x1="-24" y1="16" x2="24" y2="16" stroke="#3b426b" stroke-width="0.25" stroke-dasharray="1.2 0.8" />
+              <line x1="-24" y1="25.5" x2="24" y2="25.5" stroke="#3b426b" stroke-width="0.25" />
+              <text x="0" y="21.5" text-anchor="middle" fill="#6f78a8" font-size="1.7" font-family="Orbitron, sans-serif">BOULEVARD</text>
+              <text x="-9" y="27.6" text-anchor="middle" fill="#ff9f43" font-size="1.35">RAMEN</text>
+              <text x="9" y="27.6" text-anchor="middle" fill="#a855f7" font-size="1.35">VINYL</text>
+              <text x="-12" y="14" text-anchor="middle" fill="#00e5ff" font-size="1.3">CAB STOP</text>
+
+              <!-- Main Hall -->
+              <rect x="-14" y="-16" width="28" height="22" rx="0.6" fill="#170c2b" stroke="#ff2a9d" stroke-width="0.45" />
+              <!-- Dance Floor -->
+              <rect x="-5.5" y="-8" width="11" height="10" fill="rgba(255,42,157,0.16)" stroke="#ff2a9d" stroke-width="0.25" />
+              <text x="0" y="-2.5" text-anchor="middle" fill="#ffd6ec" font-size="1.5" font-family="Orbitron, sans-serif">DANCE FLOOR</text>
+              <!-- DJ Stage -->
+              <rect x="-5.5" y="-15.5" width="11" height="6" fill="rgba(0,229,255,0.16)" stroke="#00e5ff" stroke-width="0.25" />
+              <text x="0" y="-12" text-anchor="middle" fill="#00e5ff" font-size="1.5" font-family="Orbitron, sans-serif">DJ STAGE</text>
+              <!-- Main Bar & VIP -->
+              <rect x="-13.5" y="-6" width="5.5" height="10" fill="rgba(157,78,221,0.18)" stroke="#9d4edd" stroke-width="0.25" />
+              <text x="-10.8" y="-0.8" text-anchor="middle" fill="#e9d5ff" font-size="1.35">BAR</text>
+              <rect x="7.5" y="-6" width="6" height="9.5" fill="rgba(255,200,61,0.16)" stroke="#ffc83d" stroke-width="0.25" />
+              <text x="10.5" y="-0.8" text-anchor="middle" fill="#ffe599" font-size="1.35">VIP</text>
+              <!-- Vestibule -->
+              <rect x="-4" y="6" width="8" height="4" fill="#101a2e" stroke="#00e5ff" stroke-width="0.35" />
+              <text x="0" y="8.4" text-anchor="middle" fill="#cffafe" font-size="1.2">COAT</text>
+
+              <!-- Arcade Lounge -->
+              <rect x="-23" y="-6.8" width="9" height="12.4" rx="0.4" fill="#0d2226" stroke="#2dd4bf" stroke-width="0.38" />
+              <text x="-18.5" y="-0.4" text-anchor="middle" fill="#99f6e4" font-size="1.45" font-family="Orbitron, sans-serif">ARCADE</text>
+              <text x="-18.5" y="1.7" text-anchor="middle" fill="#5eead4" font-size="1.1">&amp; BOOTH</text>
+
+              <!-- Restrooms -->
+              <rect x="-21" y="-14.5" width="7" height="7.4" rx="0.4" fill="#1c1926" stroke="#f59e0b" stroke-width="0.35" />
+              <text x="-17.5" y="-10.4" text-anchor="middle" fill="#fde68a" font-size="1.25">RESTROOMS</text>
+
+              <!-- Ruby Room -->
+              <rect x="14" y="-6.8" width="9" height="12.4" rx="0.4" fill="#2a0b18" stroke="#fb7185" stroke-width="0.38" />
+              <text x="18.5" y="-0.4" text-anchor="middle" fill="#fecdd3" font-size="1.45" font-family="Orbitron, sans-serif">RUBY</text>
+              <text x="18.5" y="1.7" text-anchor="middle" fill="#fda4af" font-size="1.1">ROOM</text>
+
+              <!-- Backstage -->
+              <rect x="14" y="-16.5" width="8" height="9" rx="0.4" fill="#1b1526" stroke="#a855f7" stroke-width="0.35" />
+              <text x="18" y="-11.6" text-anchor="middle" fill="#e9d5ff" font-size="1.25">BACKSTAGE</text>
+
+              <!-- Level 2 Mezzanine dashed outline -->
+              <path d="M -13.8 5.8 L 13.8 5.8 L 13.8 -7.5 L 8.4 -7.5 L 8.4 1.8 L -8.4 1.8 L -8.4 -7.5 L -13.8 -7.5 Z" fill="none" stroke="#ffc83d" stroke-width="0.28" stroke-dasharray="0.9 0.7" opacity="0.72" />
+              <text x="0" y="4.3" text-anchor="middle" fill="#ffe599" font-size="1.15">L2 SKY LOUNGE &amp; DMX</text>
+
+              <!-- Live Player Marker -->
+              <g id="vp-map-player-dot" transform="translate(0, 14.8)">
+                <circle r="1.4" fill="rgba(0,229,255,0.28)" />
+                <circle r="0.72" fill="#00e5ff" stroke="#ffffff" stroke-width="0.28" />
+              </g>
+            </svg>
+            <div class="vp-map-directory">
+              <div class="vp-map-dir-heading">ZONES EXPLORED</div>
+              <ul class="vp-map-zone-list" id="vp-map-zone-list"></ul>
+              <button type="button" class="vp-pause-btn primary" id="vp-map-close-btn">Close Map (TAB)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="vp-arcade-modal" id="vp-arcade-modal" role="dialog" aria-modal="true" aria-labelledby="vp-arcade-title">
+        <div class="vp-arcade-card">
+          <div class="vp-badge" style="margin-bottom: 2px">NEON ARCADE · 5-BEAT RHYTHM CHALLENGE</div>
+          <h2 class="vp-arcade-title" id="vp-arcade-title">CYBER BEAT</h2>
+          <div class="vp-arcade-scores">
+            <span>SCORE: <strong id="vp-arcade-score">0</strong></span>
+            <span>BEST: <strong id="vp-arcade-high">${this.arcadeHighScore}</strong></span>
+            <span id="vp-arcade-beat-counter">BEAT 1 / 5</span>
+          </div>
+          <div class="vp-arcade-track">
+            <div class="vp-arcade-target-zone"></div>
+            <div class="vp-arcade-cursor" id="vp-arcade-cursor"></div>
+          </div>
+          <div class="vp-arcade-feedback" id="vp-arcade-feedback">Hit SPACE or click when the pulse crosses center!</div>
+          <div class="vp-arcade-actions">
+            <button type="button" class="vp-enter-btn vp-arcade-hit-btn" id="vp-arcade-hit-btn">HIT BEAT (SPACE)</button>
+            <button type="button" class="vp-pause-btn" id="vp-arcade-replay-btn" style="display: none">Play Again</button>
+            <button type="button" class="vp-pause-btn" id="vp-arcade-close-btn">Exit Cabinet</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="vp-pause" id="vp-pause" role="dialog" aria-modal="true" aria-labelledby="vp-pause-title">
         <div class="vp-pause-card">
-          <div class="vp-pause-title">VELVET PULSE</div>
-          <button class="vp-pause-btn primary" id="vp-resume-btn">Resume Night</button>
+          <div class="vp-pause-title" id="vp-pause-title">VELVET PULSE</div>
+          <button type="button" class="vp-pause-btn primary" id="vp-resume-btn">Resume Night</button>
           <div class="vp-pause-row">
-            <span>Master Volume</span>
+            <label for="vp-vol-slider">Master Volume</label>
             <input class="vp-range" id="vp-vol-slider" type="range" min="0" max="1" step="0.02" value="0.82" />
           </div>
-          <button class="vp-pause-btn" id="vp-track-btn">Switch DJ Track (T)</button>
-          <button class="vp-pause-btn" id="vp-mute-btn">Mute Audio (M)</button>
-          <button class="vp-pause-btn" id="vp-quality-btn">Bloom Post-FX: High (Q)</button>
+          <div class="vp-pause-row">
+            <label for="vp-sens-slider">Mouse Sensitivity (<span id="vp-sens-val">1.0×</span>)</label>
+            <input class="vp-range" id="vp-sens-slider" type="range" min="0.3" max="2.2" step="0.05" value="1.0" />
+          </div>
+          <div class="vp-pause-grid">
+            <button type="button" class="vp-pause-btn" id="vp-invert-btn">Invert-Y: Off</button>
+            <button type="button" class="vp-pause-btn" id="vp-comfort-btn">Comfort Mode: Off</button>
+          </div>
+          <button type="button" class="vp-pause-btn" id="vp-track-btn">Switch DJ Track (T)</button>
+          <button type="button" class="vp-pause-btn" id="vp-mute-btn">Mute Audio (M)</button>
+          <button type="button" class="vp-pause-btn" id="vp-quality-btn">Bloom Post-FX: High (Q)</button>
+          <div class="vp-pause-grid">
+            <button type="button" class="vp-pause-btn" id="vp-costume-swap-btn">Swap Costume</button>
+            <button type="button" class="vp-pause-btn" id="vp-open-map-btn">Club Map (TAB)</button>
+          </div>
         </div>
       </div>
     `;
@@ -237,6 +509,13 @@ export class ClubUI {
     this.reticleEl = this.root.querySelector('#vp-reticle')!;
     this.interactEl = this.root.querySelector('#vp-interact-prompt')!;
     this.interactLabelEl = this.root.querySelector('#vp-interact-label')!;
+    this.nightClockEl = this.root.querySelector('#vp-night-clock')!;
+    this.nightPhaseEl = this.root.querySelector('#vp-night-phase')!;
+    this.stampToggleEl = this.root.querySelector('#vp-stamp-toggle')!;
+    this.stampCountEl = this.root.querySelector('#vp-stamp-count')!;
+    this.stampDrawerEl = this.root.querySelector('#vp-stamp-drawer')!;
+    this.stampListEl = this.root.querySelector('#vp-stamp-list')!;
+    this.stampZonesEl = this.root.querySelector('#vp-stamp-zones')!;
     this.buzzMeterEl = this.root.querySelector('#vp-buzz-meter')!;
     this.buzzTextEl = this.root.querySelector('#vp-buzz-text')!;
     this.buzzStageEl = this.root.querySelector('#vp-buzz-stage')!;
@@ -244,6 +523,7 @@ export class ClubUI {
     this.buzzSoberEl = this.root.querySelector('#vp-buzz-sober')!;
     this.danceBadgeEl = this.root.querySelector('#vp-dance-badge')!;
     this.danceBadgeTextEl = this.root.querySelector('#vp-dance-badge-text')!;
+    this.shadesVisorEl = this.root.querySelector('#vp-shades-visor')!;
     this.loadoutTrayEl = this.root.querySelector('#vp-loadout-tray')!;
     this.drinkPillEl = this.root.querySelector('#vp-drink-pill')!;
     this.drinkSwatchEl = this.root.querySelector('#vp-drink-swatch')!;
@@ -256,17 +536,41 @@ export class ClubUI {
     this.pauseEl = this.root.querySelector('#vp-pause')!;
     this.qualityBtnEl = this.root.querySelector('#vp-quality-btn')!;
     this.muteBtnEl = this.root.querySelector('#vp-mute-btn')!;
+    this.sensValEl = this.root.querySelector('#vp-sens-val')!;
+    this.invertYBtnEl = this.root.querySelector('#vp-invert-btn')!;
+    this.comfortBtnEl = this.root.querySelector('#vp-comfort-btn')!;
     this.flashOverlayEl = this.root.querySelector('#vp-flash-overlay')!;
     this.paparazziModalEl = this.root.querySelector('#vp-paparazzi-modal')!;
+    this.paparazziBadgeEl = this.root.querySelector('#vp-paparazzi-badge')!;
     this.paparazziImgEl = this.root.querySelector('#vp-paparazzi-img')!;
     this.paparazziHeadlineEl = this.root.querySelector('#vp-paparazzi-headline')!;
     this.paparazziCaptionEl = this.root.querySelector('#vp-paparazzi-caption')!;
     this.paparazziSaveEl = this.root.querySelector('#vp-paparazzi-save')!;
     this.paparazziCloseBtnEl = this.root.querySelector('#vp-paparazzi-close')!;
     this.gameOverEl = this.root.querySelector('#vp-gameover')!;
+    this.gameOverCardEl = this.root.querySelector('#vp-gameover-card')!;
+    this.gameOverBadgeEl = this.root.querySelector('#vp-gameover-badge')!;
+    this.gameOverTitleEl = this.root.querySelector('#vp-gameover-title')!;
     this.gameOverImgEl = this.root.querySelector('#vp-gameover-img')!;
     this.gameOverSummaryEl = this.root.querySelector('#vp-gameover-summary')!;
+    this.gameOverStatsEl = this.root.querySelector('#vp-gameover-stats')!;
     this.gameOverItemsEl = this.root.querySelector('#vp-gameover-items')!;
+    this.gameOverQuoteEl = this.root.querySelector('#vp-gameover-quote')!;
+    this.gameOverSaveEl = this.root.querySelector('#vp-gameover-save')!;
+    this.mapModalEl = this.root.querySelector('#vp-map-modal')!;
+    this.mapPlayerDotEl = this.root.querySelector('#vp-map-player-dot') as SVGElement;
+    this.mapFloorLabelEl = this.root.querySelector('#vp-map-floor-label')!;
+    this.mapZoneListEl = this.root.querySelector('#vp-map-zone-list')!;
+    this.arcadeModalEl = this.root.querySelector('#vp-arcade-modal')!;
+    this.arcadeTitleEl = this.root.querySelector('#vp-arcade-title')!;
+    this.arcadeBeatCounterEl = this.root.querySelector('#vp-arcade-beat-counter')!;
+    this.arcadeScoreEl = this.root.querySelector('#vp-arcade-score')!;
+    this.arcadeHighEl = this.root.querySelector('#vp-arcade-high')!;
+    this.arcadeCursorEl = this.root.querySelector('#vp-arcade-cursor')!;
+    this.arcadeFeedbackEl = this.root.querySelector('#vp-arcade-feedback')!;
+    this.arcadeHitBtnEl = this.root.querySelector('#vp-arcade-hit-btn')!;
+    this.arcadeReplayBtnEl = this.root.querySelector('#vp-arcade-replay-btn')!;
+    this.touchControlsEl = this.root.querySelector('#vp-touch-controls')!;
 
     this.root.querySelectorAll('#vp-eq .vp-eq-bar').forEach((el) => {
       this.eqBars.push(el as HTMLElement);
@@ -296,6 +600,23 @@ export class ClubUI {
       callbacks.onVolumeChange(parseFloat(volSlider.value));
     });
 
+    const sensSlider = this.root.querySelector('#vp-sens-slider') as HTMLInputElement;
+    sensSlider.addEventListener('input', () => {
+      const val = parseFloat(sensSlider.value);
+      this.sensValEl.textContent = `${val.toFixed(1)}×`;
+      callbacks.onSensitivityChange(val);
+    });
+
+    this.invertYBtnEl.addEventListener('click', () => {
+      const inv = callbacks.onToggleInvertY();
+      this.setInvertYState(inv);
+    });
+
+    this.comfortBtnEl.addEventListener('click', () => {
+      const comfort = callbacks.onToggleComfortMode();
+      this.setComfortModeState(comfort);
+    });
+
     const trackBtn = this.root.querySelector('#vp-track-btn') as HTMLButtonElement;
     trackBtn.addEventListener('click', () => {
       const next = callbacks.onCycleTrack();
@@ -312,6 +633,22 @@ export class ClubUI {
       this.setQualityState(high);
     });
 
+    const swapCostumeBtn = this.root.querySelector('#vp-costume-swap-btn') as HTMLButtonElement;
+    swapCostumeBtn.addEventListener('click', () => {
+      const next = callbacks.onCycleCostume();
+      this.showToast(`Outfit Swapped: ${COSTUME_NAMES[next]}`, 3200);
+    });
+
+    const openMapBtn = this.root.querySelector('#vp-open-map-btn') as HTMLButtonElement;
+    openMapBtn.addEventListener('click', () => {
+      this.setPauseVisible(false);
+      callbacks.onToggleMap();
+    });
+
+    this.stampToggleEl.addEventListener('click', () => {
+      this.toggleStampDrawer();
+    });
+
     this.paparazziCloseBtnEl.addEventListener('click', () => this.hidePaparazziModal());
     this.paparazziModalEl.addEventListener('click', (e) => {
       if (e.target === this.paparazziModalEl) {
@@ -319,9 +656,152 @@ export class ClubUI {
       }
     });
 
+    const mapCloseBtn = this.root.querySelector('#vp-map-close-btn') as HTMLButtonElement;
+    mapCloseBtn.addEventListener('click', () => callbacks.onToggleMap());
+    this.mapModalEl.addEventListener('click', (e) => {
+      if (e.target === this.mapModalEl) {
+        callbacks.onToggleMap();
+      }
+    });
+
+    this.arcadeHitBtnEl.addEventListener('click', () => this.handleArcadeHit());
+    this.arcadeReplayBtnEl.addEventListener('click', () => {
+      this.startArcadeRound(this.arcadeCabinetName);
+    });
+    const arcadeCloseBtn = this.root.querySelector('#vp-arcade-close-btn') as HTMLButtonElement;
+    arcadeCloseBtn.addEventListener('click', () => this.closeArcadeModal());
+
     const playAgainBtn = this.root.querySelector('#vp-play-again-btn') as HTMLButtonElement;
     playAgainBtn.addEventListener('click', () => {
-      window.location.reload();
+      this.hideGameOver();
+      callbacks.onPlayAgain();
+    });
+
+    this.bindTouchControls();
+    this.updateNightStats({
+      milestones: [],
+      visitedZones: ['exterior'],
+      drinksConsumed: 0,
+      arcadeHighScore: this.arcadeHighScore,
+      nightTimeLabel: '11:00 PM',
+    });
+  }
+
+  private bindTouchControls(): void {
+    const stick = this.root.querySelector('#vp-touch-stick') as HTMLElement | null;
+    const knob = this.root.querySelector('#vp-touch-knob') as HTMLElement | null;
+    const lookPad = this.root.querySelector('#vp-touch-look') as HTMLElement | null;
+
+    if (stick && knob) {
+      let stickTouchId: number | null = null;
+      const updateStick = (clientX: number, clientY: number) => {
+        const rect = stick.getBoundingClientRect();
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        const maxR = rect.width * 0.4;
+        const dx = clientX - cx;
+        const dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        const scale = dist > maxR ? maxR / dist : 1;
+        const clampedX = dx * scale;
+        const clampedY = dy * scale;
+        knob.style.transform = `translate(${clampedX}px, ${clampedY}px)`;
+        this.callbacks.onTouchMove(clampedX / maxR, -clampedY / maxR);
+      };
+      const resetStick = () => {
+        stickTouchId = null;
+        knob.style.transform = 'translate(0px, 0px)';
+        this.callbacks.onTouchMove(0, 0);
+      };
+
+      const onStart = (e: TouchEvent) => {
+        if (stickTouchId !== null) return;
+        const t = e.changedTouches[0];
+        if (!t) return;
+        stickTouchId = t.identifier;
+        updateStick(t.clientX, t.clientY);
+      };
+      const onMove = (e: TouchEvent) => {
+        if (stickTouchId === null) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier === stickTouchId) {
+            e.preventDefault();
+            updateStick(t.clientX, t.clientY);
+          }
+        }
+      };
+      const onEnd = (e: TouchEvent) => {
+        if (stickTouchId === null) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === stickTouchId) {
+            resetStick();
+          }
+        }
+      };
+
+      stick.addEventListener('touchstart', onStart, { passive: true });
+      stick.addEventListener('touchmove', onMove, { passive: false });
+      stick.addEventListener('touchend', onEnd);
+      stick.addEventListener('touchcancel', onEnd);
+    }
+
+    if (lookPad) {
+      let lookTouchId: number | null = null;
+      let lastX = 0;
+      let lastY = 0;
+      lookPad.addEventListener(
+        'touchstart',
+        (e: TouchEvent) => {
+          const t = e.changedTouches[0];
+          if (!t || lookTouchId !== null) return;
+          lookTouchId = t.identifier;
+          lastX = t.clientX;
+          lastY = t.clientY;
+        },
+        { passive: true }
+      );
+      lookPad.addEventListener(
+        'touchmove',
+        (e: TouchEvent) => {
+          if (lookTouchId === null) return;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (t.identifier === lookTouchId) {
+              e.preventDefault();
+              this.callbacks.onTouchLook(t.clientX - lastX, t.clientY - lastY);
+              lastX = t.clientX;
+              lastY = t.clientY;
+            }
+          }
+        },
+        { passive: false }
+      );
+      const endLook = (e: TouchEvent) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === lookTouchId) {
+            lookTouchId = null;
+          }
+        }
+      };
+      lookPad.addEventListener('touchend', endLook);
+      lookPad.addEventListener('touchcancel', endLook);
+    }
+
+    this.root.querySelector('#vp-touch-interact')?.addEventListener('click', () => {
+      this.callbacks.onTouchInteract();
+    });
+    this.root.querySelector('#vp-touch-sip')?.addEventListener('click', () => {
+      this.callbacks.onTouchSip();
+    });
+    this.root.querySelector('#vp-touch-dance')?.addEventListener('click', () => {
+      this.callbacks.onTouchDance();
+    });
+    this.root.querySelector('#vp-touch-map')?.addEventListener('click', () => {
+      this.callbacks.onToggleMap();
+    });
+    this.root.querySelector('#vp-touch-pause')?.addEventListener('click', () => {
+      this.callbacks.onTouchPause();
     });
   }
 
@@ -329,6 +809,7 @@ export class ClubUI {
     this.entered = true;
     this.landingEl.classList.add('hidden');
     this.hudEl.classList.add('visible');
+    this.touchControlsEl.classList.add('active');
   }
 
   isEntered(): boolean {
@@ -344,6 +825,211 @@ export class ClubUI {
     return this.pauseEl.classList.contains('visible');
   }
 
+  setInvertYState(inverted: boolean): void {
+    this.invertYBtnEl.textContent = inverted ? 'Invert-Y: On' : 'Invert-Y: Off';
+  }
+
+  setComfortModeState(enabled: boolean): void {
+    this.comfortMode = enabled;
+    this.comfortBtnEl.textContent = enabled ? 'Comfort Mode: On' : 'Comfort Mode: Off';
+    this.root.classList.toggle('vp-comfort-mode', enabled);
+  }
+
+  setShadesVisorActive(active: boolean): void {
+    this.shadesVisorEl.classList.toggle('visible', active);
+  }
+
+  toggleStampDrawer(forceState?: boolean): boolean {
+    this.stampOpen = typeof forceState === 'boolean' ? forceState : !this.stampOpen;
+    this.stampDrawerEl.classList.toggle('open', this.stampOpen);
+    this.stampToggleEl.setAttribute('aria-expanded', String(this.stampOpen));
+    return this.stampOpen;
+  }
+
+  updateNightClock(label: string, phase: string): void {
+    if (this.nightClockEl.textContent !== label) {
+      this.nightClockEl.textContent = label;
+    }
+    if (this.nightPhaseEl.textContent !== phase) {
+      this.nightPhaseEl.textContent = phase;
+    }
+  }
+
+  updateNightStats(stats: NightStats): void {
+    const done = new Set(stats.milestones);
+    this.stampCountEl.textContent = `STAMPS ${done.size}/${MILESTONE_META.length}`;
+    this.stampZonesEl.textContent = `Zones ${stats.visitedZones.length}/7`;
+
+    this.stampListEl.innerHTML = '';
+    for (const m of MILESTONE_META) {
+      const li = document.createElement('li');
+      const isDone = done.has(m.id);
+      li.className = isDone ? 'vp-stamp-item done' : 'vp-stamp-item';
+      const check = document.createElement('span');
+      check.className = 'vp-stamp-check';
+      check.textContent = isDone ? '✓' : '○';
+      const label = document.createElement('span');
+      label.textContent = m.label;
+      li.append(check, label);
+      this.stampListEl.appendChild(li);
+    }
+
+    // Update map zone directory list as well
+    const visited = new Set(stats.visitedZones);
+    this.mapZoneListEl.innerHTML = '';
+    for (const z of ZONE_DIRECTORY) {
+      const li = document.createElement('li');
+      const seen = visited.has(z.id);
+      li.className = seen ? 'vp-map-zone visited' : 'vp-map-zone';
+      li.innerHTML = `<span class="vp-map-zfloor">${z.floor}</span><span class="vp-map-zname">${z.name}</span><span class="vp-map-zcheck">${seen ? '✓' : ''}</span>`;
+      this.mapZoneListEl.appendChild(li);
+    }
+  }
+
+  pulseStampBadge(): void {
+    this.stampToggleEl.classList.remove('pulse');
+    void this.stampToggleEl.offsetWidth;
+    this.stampToggleEl.classList.add('pulse');
+  }
+
+  setMapOpen(open: boolean): void {
+    if (!this.entered || this.isGameOverOpen()) return;
+    if (open) {
+      this.setPauseVisible(false);
+    }
+    this.mapModalEl.classList.toggle('visible', open);
+  }
+
+  isMapOpen(): boolean {
+    return this.mapModalEl.classList.contains('visible');
+  }
+
+  updateMapPlayer(x: number, z: number, floorY: number): void {
+    const clampedX = Math.max(-23.5, Math.min(23.5, x));
+    const clampedZ = Math.max(-16.8, Math.min(28, z));
+    this.mapPlayerDotEl.setAttribute(
+      'transform',
+      `translate(${clampedX.toFixed(2)}, ${clampedZ.toFixed(2)})`
+    );
+    this.mapFloorLabelEl.textContent = floorY >= 2.2 ? 'LEVEL 2 · SKY LOUNGE' : 'LEVEL 1 · GROUND';
+  }
+
+  // ---------- 5-BEAT NEON ARCADE RHYTHM MINI-GAME ----------
+  getArcadeHighScore(): number {
+    return this.arcadeHighScore;
+  }
+
+  openArcadeModal(cabinetName: string): void {
+    this.setPauseVisible(false);
+    this.setMapOpen(false);
+    this.arcadeOpen = true;
+    this.startArcadeRound(cabinetName);
+    this.arcadeModalEl.classList.add('visible');
+  }
+
+  private startArcadeRound(cabinetName: string): void {
+    this.arcadeCabinetName = cabinetName;
+    this.arcadeFinished = false;
+    this.arcadeScore = 0;
+    this.arcadeCombo = 0;
+    this.arcadeBeatIndex = 0;
+    this.arcadeLastHitTs = 0;
+    this.arcadeTitleEl.textContent = cabinetName.toUpperCase();
+    this.arcadeScoreEl.textContent = '0';
+    this.arcadeHighEl.textContent = String(this.arcadeHighScore);
+    this.arcadeBeatCounterEl.textContent = `BEAT 1 / ${this.arcadeTotalBeats}`;
+    this.arcadeFeedbackEl.textContent = 'Press SPACE or click HIT when the neon pulse hits center!';
+    this.arcadeFeedbackEl.className = 'vp-arcade-feedback';
+    this.arcadeHitBtnEl.style.display = '';
+    this.arcadeReplayBtnEl.style.display = 'none';
+  }
+
+  closeArcadeModal(): void {
+    if (!this.arcadeOpen) return;
+    this.arcadeOpen = false;
+    this.arcadeModalEl.classList.remove('visible');
+    this.callbacks.onCloseArcade(this.arcadeScore, this.arcadeHighScore);
+  }
+
+  isArcadeOpen(): boolean {
+    return this.arcadeOpen;
+  }
+
+  updateArcadeRhythm(dt: number, audio: AudioReactiveState): void {
+    if (!this.arcadeOpen || this.arcadeFinished) return;
+    let phase: number;
+    if (audio.started && !audio.muted) {
+      phase = audio.beatPhase;
+    } else {
+      const bpm = audio.bpm || 124;
+      this.arcadeFallbackPhase = (this.arcadeFallbackPhase + (dt * bpm) / 60) % 1;
+      phase = this.arcadeFallbackPhase;
+    }
+    this.arcadeLastBeatPhase = phase;
+    const pct = Math.max(2, Math.min(98, phase * 100));
+    this.arcadeCursorEl.style.left = `${pct.toFixed(1)}%`;
+  }
+
+  handleArcadeHit(): void {
+    if (!this.arcadeOpen || this.arcadeFinished) return;
+    const now = performance.now();
+    if (now - this.arcadeLastHitTs < 170) return;
+    this.arcadeLastHitTs = now;
+
+    this.callbacks.onArcadeHitSfx();
+    const dist = Math.abs(this.arcadeLastBeatPhase - 0.5);
+    let basePts = 25;
+    let label = 'OFF BEAT';
+    let tone = 'miss';
+
+    if (dist <= 0.1) {
+      basePts = 250;
+      this.arcadeCombo++;
+      label = `PERFECT! x${this.arcadeCombo}`;
+      tone = 'perfect';
+    } else if (dist <= 0.2) {
+      basePts = 150;
+      this.arcadeCombo++;
+      label = `GREAT! x${this.arcadeCombo}`;
+      tone = 'great';
+    } else if (dist <= 0.32) {
+      basePts = 80;
+      this.arcadeCombo = Math.max(1, this.arcadeCombo);
+      label = 'GOOD!';
+      tone = 'good';
+    } else {
+      this.arcadeCombo = 0;
+    }
+
+    const earned = Math.round(basePts * (1 + Math.max(0, this.arcadeCombo - 1) * 0.15));
+    this.arcadeScore += earned;
+    this.arcadeBeatIndex++;
+    this.arcadeScoreEl.textContent = String(this.arcadeScore);
+    this.arcadeFeedbackEl.textContent = `${label} (+${earned})`;
+    this.arcadeFeedbackEl.className = `vp-arcade-feedback ${tone}`;
+
+    if (this.arcadeBeatIndex >= this.arcadeTotalBeats) {
+      this.arcadeFinished = true;
+      let isNewRecord = false;
+      if (this.arcadeScore > this.arcadeHighScore) {
+        this.arcadeHighScore = this.arcadeScore;
+        writeStoredHighScore(this.arcadeHighScore);
+        this.arcadeHighEl.textContent = String(this.arcadeHighScore);
+        isNewRecord = true;
+      }
+      this.arcadeBeatCounterEl.textContent = 'ROUND COMPLETE';
+      this.arcadeFeedbackEl.textContent = isNewRecord
+        ? `NEW HIGH SCORE: ${this.arcadeScore} PTS!`
+        : `FINAL SCORE: ${this.arcadeScore} PTS (BEST: ${this.arcadeHighScore})`;
+      this.arcadeFeedbackEl.className = 'vp-arcade-feedback perfect';
+      this.arcadeHitBtnEl.style.display = 'none';
+      this.arcadeReplayBtnEl.style.display = '';
+    } else {
+      this.arcadeBeatCounterEl.textContent = `BEAT ${this.arcadeBeatIndex + 1} / ${this.arcadeTotalBeats}`;
+    }
+  }
+
+  // ---------- STANDARD HUD CONTROLS ----------
   setInteractPrompt(label: string | null): void {
     if (label) {
       this.interactLabelEl.textContent = label;
@@ -435,7 +1121,7 @@ export class ClubUI {
         color: `#${loadout.glowstickColor.toString(16).padStart(6, '0')}`,
       });
     }
-    if (loadout.hasShades) items.push({ label: 'Club Shades', color: '#ff2a9d' });
+    if (loadout.hasShades) items.push({ label: 'Club Shades [G]', color: '#ff2a9d' });
     if (loadout.coatChecked && loadout.coatTicketNumber !== null) {
       items.push({ label: `Coat Ticket #${loadout.coatTicketNumber}`, color: '#f59e0b' });
     }
@@ -470,6 +1156,7 @@ export class ClubUI {
   }
 
   triggerFlashEffect(): void {
+    if (this.comfortMode) return;
     if (this.flashTimer !== null) {
       window.clearTimeout(this.flashTimer);
       this.flashTimer = null;
@@ -485,14 +1172,23 @@ export class ClubUI {
 
   showPaparazziModal(snapshot: PaparazziSnapshot, options?: { isGameOver?: boolean }): void {
     this.paparazziIsGameOver = Boolean(options?.isGameOver);
+    const isBooth = snapshot.mode === 'photobooth';
+    this.paparazziBadgeEl.textContent = isBooth
+      ? 'NEON ARCADE 4-FRAME PHOTO BOOTH'
+      : 'PAPARAZZI EXCLUSIVE SNAPSHOT';
     this.paparazziImgEl.src = snapshot.dataUrl;
+    this.paparazziImgEl.classList.toggle('strip', isBooth);
     this.paparazziSaveEl.href = snapshot.dataUrl;
+    this.paparazziSaveEl.download = isBooth
+      ? 'velvet-pulse-photobooth-strip.png'
+      : 'velvet-pulse-snapshot.png';
     this.paparazziHeadlineEl.textContent = snapshot.headline;
     this.paparazziCaptionEl.textContent = snapshot.caption;
     this.paparazziCloseBtnEl.textContent = this.paparazziIsGameOver
       ? 'End Night'
       : 'Back to the Night';
     this.setPauseVisible(false);
+    this.setMapOpen(false);
     this.paparazziModalEl.classList.add('visible');
   }
 
@@ -508,12 +1204,70 @@ export class ClubUI {
     return this.paparazziModalEl.classList.contains('visible');
   }
 
-  showGameOver(snapshot: PaparazziSnapshot, loadout: PlayerLoadout): void {
+  showGameOver(snapshot: PaparazziSnapshot, loadout: PlayerLoadout, stats?: NightStats): void {
     this.setPauseVisible(false);
+    this.setMapOpen(false);
     this.setInteractPrompt(null);
+    this.gameOverCardEl.classList.remove('positive');
+    this.gameOverBadgeEl.textContent = 'KICKED OUT · 10/10 DRINKS';
+    this.gameOverTitleEl.textContent = 'NIGHT OVER';
     this.gameOverImgEl.src = snapshot.dataUrl;
+    this.gameOverSaveEl.href = snapshot.dataUrl;
+    this.gameOverSaveEl.download = 'velvet-pulse-kickout.png';
     this.gameOverSummaryEl.textContent = '10.0 / 10 Drinks · Escorted Out by Security';
 
+    if (stats) {
+      this.gameOverStatsEl.textContent = `Left at ${stats.nightTimeLabel} · ${stats.milestones.length}/10 Stamps · ${stats.visitedZones.length}/7 Zones`;
+    } else {
+      this.gameOverStatsEl.textContent = `Look: ${COSTUME_NAMES[loadout.costume]}`;
+    }
+
+    const collected = this.collectSouvenirs(loadout);
+    this.gameOverItemsEl.textContent =
+      collected.length > 0
+        ? `Souvenirs kept: ${collected.join(' · ')}`
+        : 'Souvenirs kept: Just blurred memories & a tabloid photo';
+    this.gameOverQuoteEl.textContent =
+      'Security called you a cab. Velvet Pulse will see you next weekend.';
+    this.gameOverEl.classList.add('visible');
+  }
+
+  showNightRecap(snapshot: PaparazziSnapshot, loadout: PlayerLoadout, stats: NightStats): void {
+    this.setPauseVisible(false);
+    this.setMapOpen(false);
+    this.setInteractPrompt(null);
+    this.gameOverCardEl.classList.add('positive');
+    this.gameOverBadgeEl.textContent = `LEFT IN STYLE · ${stats.nightTimeLabel}`;
+    this.gameOverTitleEl.textContent = 'NIGHT RECAP';
+    this.gameOverImgEl.src = snapshot.dataUrl;
+    this.gameOverSaveEl.href = snapshot.dataUrl;
+    this.gameOverSaveEl.download = 'velvet-pulse-night-recap.png';
+    this.gameOverSummaryEl.textContent = `${COSTUME_NAMES[loadout.costume]} · ${stats.milestones.length}/10 Bucket List Stamps`;
+
+    const statBits = [
+      `${stats.visitedZones.length}/7 Zones`,
+      `${stats.drinksConsumed.toFixed(1)} Drinks`,
+    ];
+    if (stats.arcadeHighScore > 0) statBits.push(`Arcade Best: ${stats.arcadeHighScore}`);
+    if (loadout.romancePartner) statBits.push(`♥ ${loadout.romancePartner}`);
+    this.gameOverStatsEl.textContent = statBits.join(' · ');
+
+    const collected = this.collectSouvenirs(loadout);
+    this.gameOverItemsEl.textContent =
+      collected.length > 0
+        ? `Night Souvenirs: ${collected.join(' · ')}`
+        : 'Left clean and legendary — cab pulling away into the neon rain.';
+    this.gameOverQuoteEl.textContent = loadout.romancePartner
+      ? `You and ${loadout.romancePartner} rode off into the city lights after a legendary night at Velvet Pulse.`
+      : 'Your cab glides down the neon boulevard. What a night at Velvet Pulse!';
+    this.gameOverEl.classList.add('visible');
+  }
+
+  hideGameOver(): void {
+    this.gameOverEl.classList.remove('visible');
+  }
+
+  private collectSouvenirs(loadout: PlayerLoadout): string[] {
     const collected: string[] = [];
     if (loadout.hasVipPass) collected.push('VIP Pass');
     if (loadout.hasBackstagePass) collected.push('Backstage Artist Pass');
@@ -522,17 +1276,24 @@ export class ClubUI {
     if (loadout.coatChecked && loadout.coatTicketNumber !== null) {
       collected.push(`Coat Ticket #${loadout.coatTicketNumber}`);
     }
-
-    this.gameOverItemsEl.textContent =
-      collected.length > 0
-        ? `Souvenirs kept: ${collected.join(' · ')}`
-        : 'Souvenirs kept: Just blurred memories & a tabloid photo';
-
-    this.gameOverEl.classList.add('visible');
+    if (loadout.romancePartner) {
+      collected.push(`♥ ${loadout.romancePartner}`);
+    }
+    return collected;
   }
 
   isGameOverOpen(): boolean {
     return this.gameOverEl.classList.contains('visible');
+  }
+
+  isAnyModalOpen(): boolean {
+    return (
+      this.isPauseVisible() ||
+      this.isPaparazziOpen() ||
+      this.isGameOverOpen() ||
+      this.isMapOpen() ||
+      this.isArcadeOpen()
+    );
   }
 
   private removeToastRecord(record: ActiveToast): void {
@@ -648,5 +1409,18 @@ export class ClubUI {
       const pct = Math.round(Math.min(1, levels[i]) * 100);
       this.eqBars[i].style.height = `${pct}%`;
     }
+  }
+
+  dispose(): void {
+    if (this.flashTimer !== null) {
+      window.clearTimeout(this.flashTimer);
+      this.flashTimer = null;
+    }
+    while (this.activeToasts.length > 0) {
+      this.removeToastRecord(this.activeToasts[0]);
+    }
+    for (const fn of this.cleanupFns) fn();
+    this.cleanupFns.length = 0;
+    this.root.innerHTML = '';
   }
 }

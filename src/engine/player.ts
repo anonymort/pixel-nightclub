@@ -36,6 +36,14 @@ export interface PlayerCallbacks {
   onDanceAutoStopped?: () => void;
 }
 
+export const COSTUME_ORDER: readonly CostumeId[] = [
+  'midnight-tux',
+  'cyber-rave',
+  'velvet-glamour',
+  'street-icon',
+  'after-hours-gold',
+];
+
 const STAGE_ORDER: Record<IntoxicationStage, number> = {
   sober: 0,
   'warmed-up': 1,
@@ -45,7 +53,7 @@ const STAGE_ORDER: Record<IntoxicationStage, number> = {
   blackout: 5,
 };
 
-function computeStage(drinksConsumed: number): IntoxicationStage {
+export function computeIntoxicationStage(drinksConsumed: number): IntoxicationStage {
   if (drinksConsumed < 1) return 'sober';
   if (drinksConsumed < 3) return 'warmed-up';
   if (drinksConsumed < 5) return 'euphoric';
@@ -53,6 +61,18 @@ function computeStage(drinksConsumed: number): IntoxicationStage {
   if (drinksConsumed < 9) return 'sloshed';
   return 'blackout';
 }
+
+/**
+ * Scales intoxication level smoothly from 0 (< 3 drinks) to 1 (10 drinks),
+ * avoiding the dead-zone at 3.0 where the euphoric stage begins.
+ */
+export function computeIntoxicationLevel(drinksConsumed: number): number {
+  if (drinksConsumed < 2.995) return 0;
+  const raw = 0.05 + ((drinksConsumed - 3) / 7) * 0.95;
+  return THREE.MathUtils.clamp(raw, 0.05, 1);
+}
+
+const MAX_POINTER_DELTA = 80;
 
 export class PlayerController {
   readonly camera: THREE.PerspectiveCamera;
@@ -70,6 +90,15 @@ export class PlayerController {
   private isDragging = false;
   private lastDragX = 0;
   private lastDragY = 0;
+
+  // Controls & comfort preferences
+  private mouseSensitivity = 1.0;
+  private invertY = false;
+  private comfortMode = false;
+
+  // Optional mobile/touch joystick input
+  private touchMoveX = 0;
+  private touchMoveY = 0;
 
   private bobPhase = 0;
   private bobAmount = 0;
@@ -123,6 +152,7 @@ export class PlayerController {
 
   private readonly domElement: HTMLElement;
   private readonly callbacks: PlayerCallbacks;
+  private readonly cleanupFns: Array<() => void> = [];
 
   constructor(
     camera: THREE.PerspectiveCamera,
@@ -132,6 +162,10 @@ export class PlayerController {
     this.camera = camera;
     this.domElement = domElement;
     this.callbacks = callbacks;
+
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      this.comfortMode = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
 
     // Build first-person cocktail glass viewmodel attached to right side of camera
     const { group, liquidMesh, liquidMat, ice1, ice2 } = this.createDrinkViewmodel();
@@ -162,17 +196,22 @@ export class PlayerController {
     ice2: THREE.Mesh;
   } {
     const group = new THREE.Group();
-    group.position.set(0.28, -0.26, -0.46);
+    // Scaled and seated well inside PLAYER_RADIUS (0.38m) so it never clips into walls
+    group.position.set(0.2, -0.18, -0.31);
     group.rotation.set(0.08, -0.18, 0.06);
+    group.scale.setScalar(0.74);
 
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
+    // Performance-friendly Fresnel-styled glass (no MeshPhysicalMaterial transmission double-render!)
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xdff4ff,
+      emissive: 0x3b82f6,
+      emissiveIntensity: 0.14,
       roughness: 0.08,
-      metalness: 0.05,
-      transmission: 0.72,
+      metalness: 0.25,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.34,
       depthWrite: false,
+      side: THREE.DoubleSide,
     });
     const glass = new THREE.Mesh(
       new THREE.CylinderGeometry(0.044, 0.036, 0.115, 20, 1, true),
@@ -180,12 +219,29 @@ export class PlayerController {
     );
     group.add(glass);
 
+    // Crisp rim highlight ring for realistic cocktail-glass edge catch
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.044, 0.0022, 8, 22),
+      new THREE.MeshStandardMaterial({
+        color: 0xf0f9ff,
+        emissive: 0xbae6fd,
+        emissiveIntensity: 0.32,
+        roughness: 0.1,
+        metalness: 0.4,
+        transparent: true,
+        opacity: 0.72,
+      })
+    );
+    rim.rotation.x = Math.PI * 0.5;
+    rim.position.y = 0.057;
+    group.add(rim);
+
     const base = new THREE.Mesh(
       new THREE.CylinderGeometry(0.036, 0.035, 0.018, 20),
       new THREE.MeshStandardMaterial({
         color: 0xdbeafe,
         roughness: 0.15,
-        metalness: 0.1,
+        metalness: 0.15,
         transparent: true,
         opacity: 0.65,
       })
@@ -261,8 +317,9 @@ export class PlayerController {
     mat: THREE.MeshStandardMaterial;
   } {
     const group = new THREE.Group();
-    group.position.set(-0.3, -0.25, -0.44);
+    group.position.set(-0.21, -0.17, -0.3);
     group.rotation.set(0.22, 0.22, -0.28);
+    group.scale.setScalar(0.74);
 
     const mat = new THREE.MeshStandardMaterial({
       color: 0x00ffaa,
@@ -294,7 +351,8 @@ export class PlayerController {
   }
 
   private bindEvents(): void {
-    window.addEventListener('keydown', (e) => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (!this.canControl()) return;
       const code = e.code;
       this.keys.add(code);
@@ -306,51 +364,66 @@ export class PlayerController {
       } else if (code === 'KeyV' && !e.repeat) {
         this.callbacks.onToggleDance?.();
       }
-    });
+    };
 
-    window.addEventListener('keyup', (e) => {
+    const onKeyUp = (e: KeyboardEvent) => {
       this.keys.delete(e.code);
-    });
+    };
 
-    window.addEventListener('blur', () => {
+    const onBlur = () => {
       this.keys.clear();
       this.isDragging = false;
-    });
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+    };
 
-    document.addEventListener('pointerlockchange', () => {
+    const onPointerLockChange = () => {
       this.pointerLocked = document.pointerLockElement === this.domElement;
       this.callbacks.onPointerLockChange(this.pointerLocked);
-    });
+    };
 
-    window.addEventListener('mousemove', (e) => {
+    const onMouseMove = (e: MouseEvent) => {
       if (!this.canControl()) return;
       const intox = this.getIntoxication().level;
-      // Progressive mouse sluggishness above tipsy/sloshed
-      const sluggish = intox > 0.55 ? 1 - (intox - 0.55) * 0.42 : 1;
-      const sensitivity = 0.0021 * sluggish;
+      // Progressive mouse sluggishness above tipsy/sloshed (reduced in Comfort Mode)
+      const sluggish =
+        !this.comfortMode && intox > 0.55 ? 1 - (intox - 0.55) * 0.42 : 1;
+      const sensitivity = 0.0021 * this.mouseSensitivity * sluggish;
+      const ySign = this.invertY ? -1 : 1;
 
       if (this.pointerLocked) {
-        this.yaw -= e.movementX * sensitivity;
+        // Clamp pointer-lock engagement spikes so camera never whips 180 degrees
+        const mx = THREE.MathUtils.clamp(e.movementX, -MAX_POINTER_DELTA, MAX_POINTER_DELTA);
+        const my = THREE.MathUtils.clamp(e.movementY, -MAX_POINTER_DELTA, MAX_POINTER_DELTA);
+        this.yaw -= mx * sensitivity;
         this.pitch = THREE.MathUtils.clamp(
-          this.pitch - e.movementY * sensitivity,
+          this.pitch - my * sensitivity * ySign,
           -1.42,
           1.42
         );
       } else if (this.isDragging) {
-        const dx = e.clientX - this.lastDragX;
-        const dy = e.clientY - this.lastDragY;
+        const dx = THREE.MathUtils.clamp(
+          e.clientX - this.lastDragX,
+          -MAX_POINTER_DELTA,
+          MAX_POINTER_DELTA
+        );
+        const dy = THREE.MathUtils.clamp(
+          e.clientY - this.lastDragY,
+          -MAX_POINTER_DELTA,
+          MAX_POINTER_DELTA
+        );
         this.lastDragX = e.clientX;
         this.lastDragY = e.clientY;
         this.yaw -= dx * sensitivity * 1.35;
         this.pitch = THREE.MathUtils.clamp(
-          this.pitch - dy * sensitivity * 1.35,
+          this.pitch - dy * sensitivity * 1.35 * ySign,
           -1.42,
           1.42
         );
       }
-    });
+    };
 
-    this.domElement.addEventListener('mousedown', (e) => {
+    const onMouseDown = (e: MouseEvent) => {
       if (!this.canControl() || e.button !== 0) return;
       this.isDragging = true;
       this.lastDragX = e.clientX;
@@ -358,11 +431,75 @@ export class PlayerController {
       if (!this.pointerLocked) {
         this.requestPointerLock();
       }
-    });
+    };
 
-    window.addEventListener('mouseup', () => {
+    const onMouseUp = () => {
       this.isDragging = false;
-    });
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+    window.addEventListener('mousemove', onMouseMove);
+    this.domElement.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mouseup', onMouseUp);
+
+    this.cleanupFns.push(
+      () => window.removeEventListener('keydown', onKeyDown),
+      () => window.removeEventListener('keyup', onKeyUp),
+      () => window.removeEventListener('blur', onBlur),
+      () => document.removeEventListener('pointerlockchange', onPointerLockChange),
+      () => window.removeEventListener('mousemove', onMouseMove),
+      () => this.domElement.removeEventListener('mousedown', onMouseDown),
+      () => window.removeEventListener('mouseup', onMouseUp)
+    );
+  }
+
+  setMouseSensitivity(value: number): void {
+    this.mouseSensitivity = THREE.MathUtils.clamp(value, 0.3, 2.2);
+  }
+
+  getMouseSensitivity(): number {
+    return this.mouseSensitivity;
+  }
+
+  setInvertY(invert: boolean): void {
+    this.invertY = invert;
+  }
+
+  getInvertY(): boolean {
+    return this.invertY;
+  }
+
+  setComfortMode(enabled: boolean): void {
+    this.comfortMode = enabled;
+  }
+
+  getComfortMode(): boolean {
+    return this.comfortMode;
+  }
+
+  setTouchMove(x: number, y: number): void {
+    this.touchMoveX = THREE.MathUtils.clamp(x, -1, 1);
+    this.touchMoveY = THREE.MathUtils.clamp(y, -1, 1);
+  }
+
+  applyTouchLook(dx: number, dy: number): void {
+    if (!this.canControl()) return;
+    const sensitivity = 0.0042 * this.mouseSensitivity;
+    const ySign = this.invertY ? -1 : 1;
+    this.yaw -= THREE.MathUtils.clamp(dx, -MAX_POINTER_DELTA, MAX_POINTER_DELTA) * sensitivity;
+    this.pitch = THREE.MathUtils.clamp(
+      this.pitch -
+        THREE.MathUtils.clamp(dy, -MAX_POINTER_DELTA, MAX_POINTER_DELTA) * sensitivity * ySign,
+      -1.42,
+      1.42
+    );
+  }
+
+  getFootElevation(): number {
+    return this.footY;
   }
 
   setEnabled(enabled: boolean): void {
@@ -370,6 +507,8 @@ export class PlayerController {
     if (!enabled) {
       this.keys.clear();
       this.isDragging = false;
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
     }
   }
 
@@ -378,6 +517,8 @@ export class PlayerController {
     if (locked) {
       this.keys.clear();
       this.isDragging = false;
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
       this.velocity.set(0, 0, 0);
     }
   }
@@ -423,9 +564,38 @@ export class PlayerController {
     this.syncCameraTransform(0, 0, 0);
   }
 
+  resetForNewNight(): void {
+    this.isBeingRemoved = false;
+    this.controlLocked = false;
+    this.drinksConsumed = 0;
+    this.highestAnnouncedStageRank = 0;
+    this.timeSinceLastSip = 0;
+    this.soberingUp = false;
+    this.lastNotifiedDrinks = 0;
+    this.lastNotifiedSobering = false;
+    this.clearHeldDrink();
+    this.hasVipPass = false;
+    this.hasBackstagePass = false;
+    this.hasGlowstick = false;
+    this.glowstickGroup.visible = false;
+    this.hasShades = false;
+    this.coatChecked = false;
+    this.coatTicketNumber = null;
+    this.coatCheckCount = 0;
+    this.romancePartner = null;
+    this.isDancing = false;
+    this.keys.clear();
+    this.isDragging = false;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.camera.fov = this.baseFov;
+    this.camera.updateProjectionMatrix();
+    this.teleport(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z, 0, 0);
+    this.callbacks.onIntoxicationChange?.(this.getIntoxication(), null, false);
+  }
+
   steerLookToward(targetYaw: number, targetPitch: number, dt: number): void {
     const t = 1 - Math.exp(-5.5 * dt);
-    // Shortest-angle yaw lerp
     let diff = targetYaw - this.yaw;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
@@ -435,11 +605,11 @@ export class PlayerController {
 
   // ---------- INTOXICATION STATE ----------
   getIntoxication(): IntoxicationState {
-    const level = THREE.MathUtils.clamp((this.drinksConsumed - 3) / 7, 0, 1);
+    const level = computeIntoxicationLevel(this.drinksConsumed);
     return {
       drinksConsumed: Number(this.drinksConsumed.toFixed(2)),
       level: Number(level.toFixed(3)),
-      stage: computeStage(this.drinksConsumed),
+      stage: computeIntoxicationStage(this.drinksConsumed),
       isBeingRemoved: this.isBeingRemoved,
     };
   }
@@ -481,6 +651,10 @@ export class PlayerController {
     this.timeSinceLastSip = Math.max(0, seconds);
   }
 
+  getTimeSinceSip(): number {
+    return this.timeSinceLastSip;
+  }
+
   simulateSobering(seconds: number): IntoxicationState {
     if (this.drinksConsumed <= 0 || this.isBeingRemoved) return this.getIntoxication();
     this.timeSinceLastSip = Math.max(this.timeSinceLastSip, 6.5);
@@ -499,8 +673,20 @@ export class PlayerController {
   }
 
   soberUp(drinksAmount: number): IntoxicationState {
-    const next = Math.max(0, this.drinksConsumed - Math.max(0, drinksAmount));
-    return this.setDrinksConsumed(next, true);
+    const prevTimeSinceSip = this.timeSinceLastSip;
+    this.drinksConsumed = Math.max(0, this.drinksConsumed - Math.max(0, drinksAmount));
+    // Preserve natural sobering timer instead of resetting it to 0
+    this.timeSinceLastSip = prevTimeSinceSip;
+    this.soberingUp = this.drinksConsumed > 0 && this.timeSinceLastSip > 6.0;
+    const state = this.getIntoxication();
+    this.highestAnnouncedStageRank = Math.min(
+      this.highestAnnouncedStageRank,
+      STAGE_ORDER[state.stage]
+    );
+    this.lastNotifiedDrinks = this.drinksConsumed;
+    this.lastNotifiedSobering = this.soberingUp;
+    this.callbacks.onIntoxicationChange?.(state, null, this.soberingUp);
+    return state;
   }
 
   // ---------- DRINKS & LOADOUT ----------
@@ -582,6 +768,13 @@ export class PlayerController {
 
   setCostume(costume: CostumeId): void {
     this.costume = costume;
+  }
+
+  cycleCostume(): CostumeId {
+    const idx = COSTUME_ORDER.indexOf(this.costume);
+    const next = COSTUME_ORDER[(idx + 1) % COSTUME_ORDER.length];
+    this.costume = next;
+    return next;
   }
 
   setRomancePartner(name: string | null): void {
@@ -770,6 +963,64 @@ export class PlayerController {
     return 0;
   }
 
+  private guardDjStagePerimeter(prevX: number, prevZ: number): void {
+    // Ground-level players cannot step directly up the 1.1m DJ stage walls or side flanks;
+    // they must ascend the front-left or front-right stage stairs first.
+    if (this.footY >= 0.78) return;
+
+    const r = PLAYER_RADIUS;
+    const st = LAYOUT.djStage;
+    const minX = st.minX - r;
+    const maxX = st.maxX + r;
+    const minZ = st.minZ - r;
+    const maxZ = st.maxZ + r;
+
+    if (
+      this.position.x <= minX ||
+      this.position.x >= maxX ||
+      this.position.z <= minZ ||
+      this.position.z >= maxZ
+    ) {
+      return;
+    }
+
+    // Allow legitimate entry only through the top of the two front stair mouths
+    const inLeftStairMouth =
+      this.position.x >= LAYOUT.djStairsLeft.minX - 0.1 &&
+      this.position.x <= LAYOUT.djStairsLeft.maxX + 0.1;
+    const inRightStairMouth =
+      this.position.x >= LAYOUT.djStairsRight.minX - 0.1 &&
+      this.position.x <= LAYOUT.djStairsRight.maxX + 0.1;
+    if ((inLeftStairMouth || inRightStairMouth) && this.position.z >= st.maxZ - 0.25) {
+      return;
+    }
+
+    // Push out along the edge crossed from the previous frame (or shortest axis fallback)
+    if (prevZ >= maxZ - 0.04) {
+      this.position.z = maxZ;
+      if (this.velocity.z < 0) this.velocity.z = 0;
+    } else if (prevX <= minX + 0.04) {
+      this.position.x = minX;
+      if (this.velocity.x > 0) this.velocity.x = 0;
+    } else if (prevX >= maxX - 0.04) {
+      this.position.x = maxX;
+      if (this.velocity.x < 0) this.velocity.x = 0;
+    } else if (prevZ <= minZ + 0.04) {
+      this.position.z = minZ;
+      if (this.velocity.z > 0) this.velocity.z = 0;
+    } else {
+      const penLeft = Math.abs(this.position.x - minX);
+      const penRight = Math.abs(maxX - this.position.x);
+      const penFront = Math.abs(maxZ - this.position.z);
+      const penBack = Math.abs(this.position.z - minZ);
+      const minPen = Math.min(penLeft, penRight, penFront, penBack);
+      if (minPen === penFront) this.position.z = maxZ;
+      else if (minPen === penLeft) this.position.x = minX;
+      else if (minPen === penRight) this.position.x = maxX;
+      else this.position.z = minZ;
+    }
+  }
+
   private resolveCollisions(
     colliders: AABB[],
     dynamicColliders?: readonly CircleCollider[]
@@ -779,7 +1030,6 @@ export class PlayerController {
     const playerTop = this.footY + 1.82;
 
     // 3 interleaved solver passes: Circle-vs-Circle (Player vs NPC) -> AABB walls/furniture -> world clamp
-    // Guarantees solid non-clipping around NPCs and prevents NPCs from ever pushing player through walls/doors.
     for (let pass = 0; pass < 3; pass++) {
       // 1. Dynamic Circle-vs-Circle (Player vs active NPCs on matching floor elevation)
       if (dynamicColliders && dynamicColliders.length > 0) {
@@ -802,7 +1052,6 @@ export class PlayerController {
               nx = dx / dist;
               nz = dz / dist;
             } else {
-              // Deterministic outward fallback when perfectly concentric
               dist = 0;
               nx = 1;
               nz = 0;
@@ -812,7 +1061,6 @@ export class PlayerController {
             this.position.x += nx * push;
             this.position.z += nz * push;
 
-            // Project out inward-pointing velocity so player glides smoothly around the NPC
             const vn = this.velocity.x * nx + this.velocity.z * nz;
             if (vn < 0) {
               this.velocity.x -= nx * vn;
@@ -829,8 +1077,6 @@ export class PlayerController {
 
         const minY = box.minY ?? -1;
         const maxY = box.maxY ?? 10;
-        // Strict multi-level vertical separation: Level 2 railings never block Level 1,
-        // and ground-floor furniture/bar/VIP colliders (maxY <= 2.95) never block Level 2!
         if (playerBottom + 0.35 >= maxY || playerTop <= minY) continue;
 
         const closestX = THREE.MathUtils.clamp(this.position.x, box.minX, box.maxX);
@@ -874,7 +1120,7 @@ export class PlayerController {
   }
 
   private updateInteractableFocus(interactables: Interactable[]): void {
-    if (this.controlLocked) {
+    if (this.controlLocked || !this.enabled) {
       this.focusedInteractable = null;
       return;
     }
@@ -924,6 +1170,11 @@ export class PlayerController {
     elapsed: number,
     dynamicColliders?: readonly CircleCollider[]
   ): void {
+    if (dt <= 0) {
+      this.updateInteractableFocus(interactables);
+      return;
+    }
+
     // Dynamic alcohol metabolism — wears off gradually once > 6s since last sip
     if (!this.isBeingRemoved && !this.controlLocked) {
       this.timeSinceLastSip += dt;
@@ -964,50 +1215,54 @@ export class PlayerController {
       }
     }
 
-    const intox = this.getIntoxication().level; // 0 at drink <= 3, 1 at drink 10
+    const intox = this.getIntoxication().level;
     const activeControl = this.canControl();
 
-    // Arrow-key smooth fallback look (with sluggishness at high intoxication)
-    if (activeControl) {
-      const sluggish = intox > 0.55 ? 1 - (intox - 0.55) * 0.35 : 1;
-      const lookSpeed = 1.9 * sluggish;
-      if (this.keys.has('ArrowLeft')) this.yaw += lookSpeed * dt;
-      if (this.keys.has('ArrowRight')) this.yaw -= lookSpeed * dt;
-      if (this.keys.has('ArrowUp')) {
-        this.pitch = THREE.MathUtils.clamp(this.pitch + lookSpeed * 0.7 * dt, -1.42, 1.42);
-      }
-      if (this.keys.has('ArrowDown')) {
-        this.pitch = THREE.MathUtils.clamp(this.pitch - lookSpeed * 0.7 * dt, -1.42, 1.42);
-      }
-
-      // Subtle yaw drift when sloshed (> 0.55)
-      if (intox > 0.55) {
-        const yawDriftFactor = (intox - 0.55) / 0.45;
-        this.yaw += Math.sin(elapsed * 1.15) * 0.14 * yawDriftFactor * dt;
-      }
-    }
-
-    // Horizontal movement input
+    // Horizontal movement input (keyboard + optional touch joystick)
     this.moveScratch.set(0, 0, 0);
     let hasMoveInput = false;
     if (activeControl) {
-      const fwd = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
-      const strafe = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+      const keyFwd = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
+      const keyStrafe = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+      const fwd = THREE.MathUtils.clamp(keyFwd + this.touchMoveY, -1, 1);
+      const strafe = THREE.MathUtils.clamp(keyStrafe + this.touchMoveX, -1, 1);
 
-      if (fwd !== 0 || strafe !== 0) {
+      if (Math.abs(fwd) > 0.04 || Math.abs(strafe) > 0.04) {
         hasMoveInput = true;
         this.forwardScratch.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
         this.rightScratch.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
         this.moveScratch
           .addScaledVector(this.forwardScratch, fwd)
-          .addScaledVector(this.rightScratch, strafe)
-          .normalize();
+          .addScaledVector(this.rightScratch, strafe);
+        if (this.moveScratch.lengthSq() > 1) {
+          this.moveScratch.normalize();
+        }
+      }
+    }
+
+    // Arrow-key smooth fallback look (respecting Invert-Y and Comfort Mode)
+    if (activeControl) {
+      const sluggish =
+        !this.comfortMode && intox > 0.55 ? 1 - (intox - 0.55) * 0.35 : 1;
+      const lookSpeed = 1.9 * this.mouseSensitivity * sluggish;
+      const ySign = this.invertY ? -1 : 1;
+      if (this.keys.has('ArrowLeft')) this.yaw += lookSpeed * dt;
+      if (this.keys.has('ArrowRight')) this.yaw -= lookSpeed * dt;
+      if (this.keys.has('ArrowUp')) {
+        this.pitch = THREE.MathUtils.clamp(this.pitch + lookSpeed * 0.7 * ySign * dt, -1.42, 1.42);
+      }
+      if (this.keys.has('ArrowDown')) {
+        this.pitch = THREE.MathUtils.clamp(this.pitch - lookSpeed * 0.7 * ySign * dt, -1.42, 1.42);
+      }
+
+      // Subtle yaw drift ONLY while actively walking and sloshed (never while standing still to interact!)
+      if (hasMoveInput && !this.comfortMode && intox > 0.55) {
+        const yawDriftFactor = (intox - 0.55) / 0.45;
+        this.yaw += Math.sin(elapsed * 1.15) * 0.14 * yawDriftFactor * dt;
       }
     }
 
     const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    // Reduce top sprint speed noticeably above intoxication 0.65 & soften walk speed;
-    // checking your coat at the coatroom grants a crisp +6% agility perk!
     const sprintPenalty = intox > 0.65 ? ((intox - 0.65) / 0.35) * 1.95 : 0;
     const walkPenalty = intox * 0.55;
     const coatBoost = this.coatChecked ? 1.06 : 1.0;
@@ -1015,17 +1270,18 @@ export class PlayerController {
       (sprinting ? Math.max(3.4, 5.6 - sprintPenalty) : 3.45 - walkPenalty) * coatBoost;
 
     // Progressive floaty inertia (slower accel/decel damping from 13.5 down to 3.4)
-    const accel = THREE.MathUtils.lerp(13.5, 3.4, Math.pow(intox, 1.15));
+    const accel = this.comfortMode
+      ? 13.5
+      : THREE.MathUtils.lerp(13.5, 3.4, Math.pow(intox, 1.15));
 
     let targetVx = this.moveScratch.x * maxSpeed;
     let targetVz = this.moveScratch.z * maxSpeed;
 
-    // Progressive lateral stumble/sway velocity bias when moving (requires active counter-steering!)
-    if (activeControl && intox > 0.04) {
+    // Progressive lateral stumble ONLY when actively moving (zero involuntary drift while standing still!)
+    if (activeControl && hasMoveInput && !this.comfortMode && intox > 0.04) {
       this.rightScratch.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
       const stumbleWave = Math.sin(elapsed * 1.9) + 0.6 * Math.sin(elapsed * 3.3);
-      const moveScale = hasMoveInput ? 1.0 : intox > 0.5 ? 0.24 : 0.0;
-      const stumbleMag = intox * intox * 1.38 * moveScale;
+      const stumbleMag = intox * intox * 1.38;
       targetVx += this.rightScratch.x * stumbleWave * stumbleMag;
       targetVz += this.rightScratch.z * stumbleWave * stumbleMag;
     }
@@ -1041,19 +1297,12 @@ export class PlayerController {
       this.position.x += this.velocity.x * dt;
       this.position.z += this.velocity.z * dt;
 
-      // Central DJ stage front wall guard (front-left & front-right staircases stay open)
-      const hittingCenterStageWall =
-        Math.abs(this.position.x) < 3.45 &&
-        this.position.z >= LAYOUT.djStage.minZ &&
-        this.position.z <= LAYOUT.djStage.maxZ + PLAYER_RADIUS;
-      if (hittingCenterStageWall && this.footY < 0.78 && prevZ > LAYOUT.djStage.maxZ) {
-        this.position.z = Math.max(this.position.z, LAYOUT.djStage.maxZ + PLAYER_RADIUS);
-      }
-
+      this.guardDjStagePerimeter(prevX, prevZ);
       this.resolveCollisions(colliders, dynamicColliders);
+      this.guardDjStagePerimeter(prevX, prevZ);
     }
 
-    // Smooth multi-level elevation step-up (ground, VIP, DJ stairs, Level 2 Mezzanine stairs & balcony)
+    // Smooth multi-level elevation step-up
     const targetFloor = this.computeTargetFloorY(this.position.x, this.position.z, this.footY);
     this.footY += (targetFloor - this.footY) * (1 - Math.exp(-15 * dt));
     this.position.y = this.footY;
@@ -1071,41 +1320,50 @@ export class PlayerController {
       this.position.x <= 21.2 &&
       this.position.z >= -4.4 &&
       this.position.z <= 2.0;
-    const onFloor = (this.footY < 1.5 && isOnDanceFloor(this.position.x, this.position.z)) || onRubyFloor;
-    const targetGroove = this.isDancing ? 1.5 + audio.bass * 0.9 : onFloor ? 0.55 + audio.bass * 0.65 : 0;
+    const onFloor =
+      (this.footY < 1.5 && isOnDanceFloor(this.position.x, this.position.z)) || onRubyFloor;
+    const targetGroove = this.isDancing
+      ? 1.5 + audio.bass * 0.9
+      : onFloor
+        ? 0.55 + audio.bass * 0.65
+        : 0;
     this.grooveSway += (targetGroove - this.grooveSway) * (1 - Math.exp(-5.0 * dt));
 
-    const walkBobY = Math.sin(this.bobPhase * 2) * 0.028 * this.bobAmount;
-    const beatBounceY = this.isDancing
-      ? Math.abs(Math.sin(audio.beatPhase * Math.PI)) * (0.048 + audio.bass * 0.026)
-      : Math.sin(audio.beatPhase * Math.PI * 2) * 0.014 * this.grooveSway;
-    const dancePitchNod = this.isDancing
-      ? Math.sin(audio.beatPhase * Math.PI * 2) * 0.022
-      : 0;
+    const motionMult = this.comfortMode ? 0 : 1;
+    const walkBobY = Math.sin(this.bobPhase * 2) * 0.028 * this.bobAmount * (this.comfortMode ? 0.3 : 1);
+    const beatBounceY =
+      (this.isDancing
+        ? Math.abs(Math.sin(audio.beatPhase * Math.PI)) * (0.048 + audio.bass * 0.026)
+        : Math.sin(audio.beatPhase * Math.PI * 2) * 0.014 * this.grooveSway) * motionMult;
+    const dancePitchNod =
+      (this.isDancing ? Math.sin(audio.beatPhase * Math.PI * 2) * 0.022 : 0) * motionMult;
 
-    // Multi-frequency drunk camera roll (up to ±0.14 rad) & pitch bob
     const drunkRoll =
       (Math.sin(elapsed * 1.45) * 0.65 + Math.sin(elapsed * 2.75) * 0.35) *
-      (intox * 0.14);
+      (intox * 0.14) *
+      motionMult;
     const drunkPitchBob =
       (Math.cos(elapsed * 1.8) * 0.65 + Math.sin(elapsed * 3.1) * 0.35) *
-      (intox * intox * 0.045);
-    const drunkBobY = Math.sin(elapsed * 2.2) * (intox * 0.025);
+      (intox * intox * 0.045) *
+      motionMult;
+    const drunkBobY = Math.sin(elapsed * 2.2) * (intox * 0.025) * motionMult;
 
-    const danceRoll = this.isDancing
-      ? Math.sin(audio.barPhase * Math.PI * 2) * 0.036
-      : Math.sin(audio.barPhase * Math.PI * 2) * 0.011 * this.grooveSway;
+    const danceRoll =
+      (this.isDancing
+        ? Math.sin(audio.barPhase * Math.PI * 2) * 0.036
+        : Math.sin(audio.barPhase * Math.PI * 2) * 0.011 * this.grooveSway) * motionMult;
 
     const swayRoll =
-      Math.cos(this.bobPhase) * 0.006 * this.bobAmount + danceRoll + drunkRoll;
+      Math.cos(this.bobPhase) * 0.006 * this.bobAmount * motionMult + danceRoll + drunkRoll;
 
-    // Subtle FOV breathing pulse at higher intoxication (68° ± 5°)
+    // Smooth FOV breathing lerp (prevents sudden FOV snap when sobering)
     const targetFov =
-      intox > 0.02
+      !this.comfortMode && intox > 0.02
         ? this.baseFov + (Math.sin(elapsed * 1.1) * 4.8 + audio.bass * 1.4) * intox
         : this.baseFov;
-    if (Math.abs(this.camera.fov - targetFov) > 0.04) {
-      this.camera.fov = targetFov;
+    const nextFov = this.camera.fov + (targetFov - this.camera.fov) * (1 - Math.exp(-8 * dt));
+    if (Math.abs(nextFov - this.camera.fov) > 0.008) {
+      this.camera.fov = nextFov;
       this.camera.updateProjectionMatrix();
     }
 
@@ -1118,9 +1376,9 @@ export class PlayerController {
     // Animate first-person held cocktail glass (right hand)
     if (this.drinkGroup.visible) {
       const idleSwayX =
-        Math.sin(elapsed * 2.1) * 0.006 + Math.cos(this.bobPhase) * 0.012 * this.bobAmount;
+        Math.sin(elapsed * 2.1) * 0.0045 + Math.cos(this.bobPhase) * 0.009 * this.bobAmount;
       const idleSwayY =
-        Math.cos(elapsed * 1.7) * 0.005 + Math.sin(this.bobPhase * 2) * 0.01 * this.bobAmount;
+        Math.cos(elapsed * 1.7) * 0.0038 + Math.sin(this.bobPhase * 2) * 0.0075 * this.bobAmount;
 
       let sipRaise = 0;
       let sipTilt = 0;
@@ -1139,9 +1397,9 @@ export class PlayerController {
       }
 
       this.drinkGroup.position.set(
-        0.28 + idleSwayX - sipRaise * 0.12,
-        -0.25 + idleSwayY + sipRaise * 0.12,
-        -0.46 + sipRaise * 0.08
+        0.2 + idleSwayX - sipRaise * 0.09,
+        -0.18 + idleSwayY + sipRaise * 0.095,
+        -0.31 + sipRaise * 0.055
       );
       this.drinkGroup.rotation.set(
         0.08 + sipTilt * 0.48,
@@ -1155,13 +1413,15 @@ export class PlayerController {
     if (this.glowstickGroup.visible) {
       const beatWave = Math.sin(audio.beatPhase * Math.PI * 2);
       const barWave = Math.sin(audio.barPhase * Math.PI * 2);
-      const energyBoost = this.isDancing ? 2.25 : onFloor ? 1.55 : 0.75;
+      const energyBoost = this.isDancing ? 2.15 : onFloor ? 1.45 : 0.7;
       this.glowstickGroup.position.set(
-        -0.3 + barWave * 0.022 * energyBoost - Math.cos(this.bobPhase) * 0.01 * this.bobAmount,
-        -0.24 +
-          Math.abs(beatWave) * 0.024 * energyBoost +
-          Math.sin(this.bobPhase * 2) * 0.01 * this.bobAmount,
-        -0.44
+        -0.21 +
+          barWave * 0.016 * energyBoost -
+          Math.cos(this.bobPhase) * 0.008 * this.bobAmount,
+        -0.17 +
+          Math.abs(beatWave) * 0.018 * energyBoost +
+          Math.sin(this.bobPhase * 2) * 0.008 * this.bobAmount,
+        -0.3
       );
       this.glowstickGroup.rotation.set(
         0.2 + beatWave * 0.14 * energyBoost,
@@ -1172,6 +1432,31 @@ export class PlayerController {
     }
 
     this.updateInteractableFocus(interactables);
+  }
+
+  dispose(): void {
+    for (const fn of this.cleanupFns) {
+      fn();
+    }
+    this.cleanupFns.length = 0;
+
+    const disposeGroup = (group: THREE.Group): void => {
+      group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry?.dispose();
+          if (Array.isArray(obj.material)) {
+            for (const m of obj.material) m.dispose();
+          } else {
+            obj.material?.dispose();
+          }
+        }
+      });
+    };
+
+    disposeGroup(this.drinkGroup);
+    disposeGroup(this.glowstickGroup);
+    this.camera.remove(this.drinkGroup);
+    this.camera.remove(this.glowstickGroup);
   }
 }
 

@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import type { AABB, AudioReactiveState, Interactable, TextureLibrary } from '../types';
+import type { SharedWorldResources } from './sharedMaterials';
 
 export interface ExteriorBuildResult {
+  group: THREE.Group;
   colliders: AABB[];
   interactables: Interactable[];
   consumeCarHornEvent: () => boolean;
+  setActive: (visible: boolean, shadowsEnabled: boolean) => void;
   update: (
     dt: number,
     audio: AudioReactiveState,
@@ -19,25 +22,14 @@ interface MovingVehicle {
   group: THREE.Group;
   wheels: THREE.Object3D[];
   tailLightMat: THREE.MeshStandardMaterial;
+  collider: AABB;
   laneZ: number;
   dir: 1 | -1; // +1 = eastbound (+X), -1 = westbound (-X)
   x: number;
   speed: number;
   cruiseSpeed: number;
   halfLen: number;
-}
-
-function tileTexture(
-  base: THREE.CanvasTexture,
-  repeatX: number,
-  repeatY: number
-): THREE.CanvasTexture {
-  const tex = base.clone();
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.needsUpdate = true;
-  return tex;
+  halfWidth: number;
 }
 
 function createHeadlightPoolTexture(): THREE.CanvasTexture {
@@ -133,12 +125,19 @@ function buildTrafficVehicle(
     beamPoolMat: THREE.MeshBasicMaterial;
     tireGeo: THREE.CylinderGeometry;
     hubGeo: THREE.CylinderGeometry;
+    spokeGeo: THREE.BoxGeometry;
+    beamPoolGeo: THREE.PlaneGeometry;
+    headLightGeo: THREE.BoxGeometry;
+    tailLightGeo: THREE.BoxGeometry;
+    taxiSignMat: THREE.MeshStandardMaterial;
+    taxiSignGeo: THREE.BoxGeometry;
   }
 ): {
   group: THREE.Group;
   wheels: THREE.Object3D[];
   tailLightMat: THREE.MeshStandardMaterial;
   halfLen: number;
+  halfWidth: number;
 } {
   const group = new THREE.Group();
   const wheels: THREE.Object3D[] = [];
@@ -162,6 +161,7 @@ function buildTrafficVehicle(
   const length = isVan ? 4.95 : isSuv ? 4.7 : isCoupe ? 4.25 : 4.45;
   const width = isVan ? 1.98 : isSuv ? 1.94 : 1.84;
   const halfLen = length * 0.5;
+  const halfWidth = width * 0.5;
 
   // Lower chassis
   const lowerH = isVan ? 0.72 : isSuv ? 0.64 : isCoupe ? 0.48 : 0.56;
@@ -205,21 +205,16 @@ function buildTrafficVehicle(
     group.add(roof);
 
     if (kind === 'taxi') {
-      const taxiSignMat = new THREE.MeshStandardMaterial({
-        color: 0xffe066,
-        emissive: new THREE.Color(0xffb822),
-        emissiveIntensity: 2.3,
-        roughness: 0.2,
-      });
-      const taxiSign = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.68), taxiSignMat);
+      const taxiSign = new THREE.Mesh(shared.taxiSignGeo, shared.taxiSignMat);
       taxiSign.position.set(roof.position.x, roof.position.y + 0.13, 0);
       group.add(taxiSign);
     }
   }
 
-  // Front & rear bumpers
+  // Front & rear bumpers (shared per vehicle)
+  const bumperGeo = new THREE.BoxGeometry(0.14, 0.28, width + 0.02);
   for (const bx of [-halfLen - 0.04, halfLen + 0.04]) {
-    const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, width + 0.02), shared.trimMat);
+    const bumper = new THREE.Mesh(bumperGeo, shared.trimMat);
     bumper.position.set(bx, 0.42, 0);
     group.add(bumper);
   }
@@ -227,24 +222,23 @@ function buildTrafficVehicle(
   // Headlights (+X front) & Taillights (-X rear)
   const lampZ = width * 0.35;
   for (const zOff of [-lampZ, lampZ]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.34), shared.headLightMat);
+    const hl = new THREE.Mesh(shared.headLightGeo, shared.headLightMat);
     hl.position.set(halfLen + 0.02, 0.7, zOff);
     group.add(hl);
 
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.4), tailLightMat);
+    const tl = new THREE.Mesh(shared.tailLightGeo, tailLightMat);
     tl.position.set(-halfLen - 0.02, 0.72, zOff);
     group.add(tl);
   }
 
-  // Soft additive tapered headlight beam cones gliding across wet asphalt
+  // Soft additive tapered headlight beam cones gliding across wet asphalt (shared geometry)
   for (const zOff of [-lampZ * 0.8, lampZ * 0.8]) {
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 2.3), shared.beamPoolMat);
-    pool.rotation.x = -Math.PI / 2;
+    const pool = new THREE.Mesh(shared.beamPoolGeo, shared.beamPoolMat);
     pool.position.set(halfLen + 3.1, 0.02, zOff);
     group.add(pool);
   }
 
-  // Rotating Wheels
+  // Rotating Wheels (shared tire/hub/spoke geometries)
   const wheelX = halfLen - 0.82;
   const wheelZ = width * 0.49;
   const wheelCoords: Array<[number, number]> = [
@@ -258,8 +252,7 @@ function buildTrafficVehicle(
     wheelPivot.position.set(wx, 0.34, wz);
     const tire = new THREE.Mesh(shared.tireGeo, shared.wheelMat);
     const hub = new THREE.Mesh(shared.hubGeo, shared.rimMat);
-    // Subtle spoke bar so wheel rotation is visibly readable
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.27), shared.rimMat);
+    const spoke = new THREE.Mesh(shared.spokeGeo, shared.rimMat);
     wheelPivot.add(tire, hub, spoke);
     group.add(wheelPivot);
     wheels.push(wheelPivot);
@@ -269,13 +262,15 @@ function buildTrafficVehicle(
     group.rotation.y = Math.PI;
   }
 
-  return { group, wheels, tailLightMat, halfLen };
+  return { group, wheels, tailLightMat, halfLen, halfWidth };
 }
 
 export function buildExterior(
   scene: THREE.Scene,
-  textures: TextureLibrary
+  textures: TextureLibrary,
+  shared: SharedWorldResources
 ): ExteriorBuildResult {
+  const tileTexture = shared.getTiledTexture;
   const group = new THREE.Group();
   group.name = 'exterior-world';
   scene.add(group);
@@ -322,13 +317,19 @@ export function buildExterior(
     [-15.0, 20.5, 4.0, 1.8],
     [15.0, 21.2, 4.2, 1.9],
   ];
-  for (const [px, pz, rx, rz] of puddleSpecs) {
-    const p = new THREE.Mesh(new THREE.CircleGeometry(1, 22), puddleMat);
-    p.rotation.x = -Math.PI / 2;
-    p.scale.set(rx, rz, 1);
-    p.position.set(px, -0.044, pz);
-    group.add(p);
+  const puddleGeo = new THREE.CircleGeometry(1, 22);
+  puddleGeo.rotateX(-Math.PI / 2);
+  const puddleInst = new THREE.InstancedMesh(puddleGeo, puddleMat, puddleSpecs.length);
+  for (let i = 0; i < puddleSpecs.length; i++) {
+    const [px, pz, rx, rz] = puddleSpecs[i];
+    dummy.position.set(px, -0.044, pz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(rx, 1, rz);
+    dummy.updateMatrix();
+    puddleInst.setMatrixAt(i, dummy.matrix);
   }
+  puddleInst.instanceMatrix.needsUpdate = true;
+  group.add(puddleInst);
 
   // Double amber center boulevard markings along z = 20.8
   const amberPaintMat = new THREE.MeshStandardMaterial({
@@ -459,11 +460,7 @@ export function buildExterior(
   carpet.receiveShadow = true;
   group.add(carpet);
 
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xd8b15a,
-    roughness: 0.26,
-    metalness: 0.88,
-  });
+  const brassMat = shared.materials.brass;
   for (const sx of [-1.2, 1.2]) {
     const trim = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.016, 5.76), brassMat);
     trim.position.set(sx, 0.013, 12.92);
@@ -489,12 +486,7 @@ export function buildExterior(
     roughness: 0.62,
     metalness: 0.14,
   });
-  const darkMetalMat = new THREE.MeshStandardMaterial({
-    map: tileTexture(textures.metal, 2, 2),
-    color: 0x16171f,
-    roughness: 0.35,
-    metalness: 0.82,
-  });
+  const darkMetalMat = shared.materials.darkMetal;
 
   const leftFacade = new THREE.Mesh(new THREE.BoxGeometry(12.8, 7.5, 0.36), facadeBrickMat);
   leftFacade.position.set(-7.6, 3.75, 10.0);
@@ -819,6 +811,16 @@ export function buildExterior(
       maxY: 2.7,
       active: true,
     });
+
+    interactables.push({
+      id: 'press-wall-pose',
+      label: 'Strike a Pose at VIP Press Wall',
+      position: new THREE.Vector3(5.65, 1.35, 11.95),
+      radius: 2.6,
+      onInteract: (ctx) => {
+        ctx.triggerPaparazzi('RED CARPET ARRIVAL — VELVET PULSE VIP PRESS!');
+      },
+    });
   }
 
   const photoMedallion = new THREE.Mesh(
@@ -844,14 +846,22 @@ export function buildExterior(
     metalness: 0.06,
   });
 
-  // Flanking urban buildings on club side (set behind x = ±14, z = 10 so street horizon extends cleanly)
-  const leftBldg = new THREE.Mesh(new THREE.BoxGeometry(24, 14, 16), flankBrickMat);
-  leftBldg.position.set(-26, 7, 2);
+  // Flanking urban buildings on club side:
+  // Front wings trimmed strictly to z in [6.0, 10.0] + outer blocks outside |x| >= 23.6
+  // so x = ±14, z = 3.85..5.35 doorways and Arcade / Ruby / Backrooms are 100% unobstructed!
+  const leftBldg = new THREE.Mesh(new THREE.BoxGeometry(24, 14, 4.0), flankBrickMat);
+  leftBldg.position.set(-26, 7, 8.0);
   group.add(leftBldg);
+  const leftBldgOuter = new THREE.Mesh(new THREE.BoxGeometry(18, 14, 22), flankBrickMat);
+  leftBldgOuter.position.set(-32.6, 7, -5.0);
+  group.add(leftBldgOuter);
 
-  const rightBldg = new THREE.Mesh(new THREE.BoxGeometry(24, 15.5, 16), flankMat);
-  rightBldg.position.set(26, 7.75, 2);
+  const rightBldg = new THREE.Mesh(new THREE.BoxGeometry(24, 15.5, 4.0), flankMat);
+  rightBldg.position.set(26, 7.75, 8.0);
   group.add(rightBldg);
+  const rightBldgOuter = new THREE.Mesh(new THREE.BoxGeometry(18, 15.5, 22), flankMat);
+  rightBldgOuter.position.set(32.6, 7.75, -5.0);
+  group.add(rightBldgOuter);
 
   // Opposite City Block Buildings (z = 30.2..38.2 facing -Z toward boulevard)
   const oppBlocks: Array<[number, number, number, number]> = [
@@ -895,6 +905,22 @@ export function buildExterior(
     ramenSign.position.set(-8.5, 3.85, 30.22);
     ramenSign.rotation.y = Math.PI;
     group.add(ramenSign);
+
+    interactables.push({
+      id: 'midnight-ramen',
+      label: 'Order Steaming Bowl at Midnight Ramen',
+      position: new THREE.Vector3(-8.5, 1.4, 28.6),
+      radius: 3.3,
+      onInteract: (ctx) => {
+        ctx.soberUp(2.5);
+        ctx.playSfx('ramen');
+        ctx.markMilestone('ramen');
+        ctx.showToast(
+          'Midnight Ramen: Rich tonkotsu broth & scallions — hits the spot! (-2.5 drinks)',
+          4600
+        );
+      },
+    });
   }
 
   // Late-Night Storefront #2: "VINYL RECORDS" (x = +8.5, z = 30.25)
@@ -911,10 +937,11 @@ export function buildExterior(
     group.add(vinylWin);
 
     // Colorful LP sleeves displayed inside the record store window
+    const lpGeo = new THREE.BoxGeometry(0.58, 0.58, 0.04);
     const lpColors = [0xff34d4, 0x00eeff, 0xffcc33, 0x38ff7a, 0xff5252];
     for (let i = 0; i < 5; i++) {
       const lp = new THREE.Mesh(
-        new THREE.BoxGeometry(0.58, 0.58, 0.04),
+        lpGeo,
         new THREE.MeshStandardMaterial({
           color: lpColors[i],
           emissive: new THREE.Color(lpColors[i]),
@@ -942,6 +969,33 @@ export function buildExterior(
     vinylSign.position.set(8.5, 3.85, 30.22);
     vinylSign.rotation.y = Math.PI;
     group.add(vinylSign);
+
+    let dugCrate = false;
+    interactables.push({
+      id: 'vinyl-records',
+      label: 'Dig Through Late-Night Vinyl Crates',
+      position: new THREE.Vector3(8.5, 1.4, 28.6),
+      radius: 3.3,
+      getLabel: () =>
+        dugCrate ? 'Browse Rare White-Label Vinyls' : 'Dig Through Late-Night Vinyl Crates',
+      onInteract: (ctx) => {
+        const unlocked = ctx.unlockBonusTrack();
+        ctx.markMilestone('vinyl-secret');
+        ctx.playSfx('scratch');
+        dugCrate = true;
+        if (unlocked) {
+          ctx.showToast(
+            'Vinyl Records: Found a rare white-label 12"! Secret bonus track unlocked in the DJ rotation (Press [T])!',
+            5200
+          );
+        } else {
+          ctx.showToast(
+            'Vinyl Records: Already snagged the rare white-label 12" — press [T] or visit the DJ Booth to spin it!',
+            4400
+          );
+        }
+      },
+    });
   }
 
   // Illuminated Glass Bus Shelter on Opposite Sidewalk (x = 0, z = 28.8)
@@ -953,22 +1007,17 @@ export function buildExterior(
     roof.position.y = 2.48;
     shelter.add(roof);
 
-    const shelterGlassMat = new THREE.MeshStandardMaterial({
-      color: 0x1a283c,
-      roughness: 0.08,
-      metalness: 0.25,
-      transparent: true,
-      opacity: 0.45,
-    });
+    const shelterGlassMat = shared.materials.smokedGlass;
     const backGlass = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.35, 0.06), shelterGlassMat);
     backGlass.position.set(0, 1.24, 0.65);
     shelter.add(backGlass);
 
+    const shelterPostGeo = new THREE.BoxGeometry(0.1, 2.45, 0.1);
     for (const px of [-1.75, 1.75]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.45, 0.1), darkMetalMat);
+      const post = new THREE.Mesh(shelterPostGeo, darkMetalMat);
       post.position.set(px, 1.22, -0.58);
       shelter.add(post);
-      const backPost = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.45, 0.1), darkMetalMat);
+      const backPost = new THREE.Mesh(shelterPostGeo, darkMetalMat);
       backPost.position.set(px, 1.22, 0.65);
       shelter.add(backPost);
     }
@@ -995,9 +1044,20 @@ export function buildExterior(
     shelter.add(adFace);
 
     group.add(shelter);
+
+    interactables.push({
+      id: 'bus-shelter-cab',
+      label: 'Call a Cab / Leave in Style',
+      position: new THREE.Vector3(0, 1.35, 28.25),
+      radius: 3.1,
+      onInteract: (ctx) => {
+        ctx.playSfx('cab');
+        ctx.callCabEnding();
+      },
+    });
   }
 
-  // Sidewalk Bollards & Urban Litter Bins (InstancedMesh)
+  // Sidewalk Bollards & Urban Litter Bins (InstancedMesh + Colliders!)
   const bollardCoords: Array<[number, number]> = [
     [-8.5, 15.65],
     [-5.5, 15.65],
@@ -1009,26 +1069,55 @@ export function buildExterior(
   const bollardGeo = new THREE.CylinderGeometry(0.08, 0.09, 0.85, 10);
   const bollardInst = new THREE.InstancedMesh(bollardGeo, darkMetalMat, bollardCoords.length);
   for (let i = 0; i < bollardCoords.length; i++) {
-    dummy.position.set(bollardCoords[i][0], 0.425, bollardCoords[i][1]);
+    const [bx, bz] = bollardCoords[i];
+    dummy.position.set(bx, 0.425, bz);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     bollardInst.setMatrixAt(i, dummy.matrix);
+    colliders.push({
+      id: `exterior-bollard-${i}`,
+      minX: bx - 0.14,
+      maxX: bx + 0.14,
+      minZ: bz - 0.14,
+      maxZ: bz + 0.14,
+      minY: 0,
+      maxY: 1.2,
+      active: true,
+    });
   }
   bollardInst.instanceMatrix.needsUpdate = true;
   group.add(bollardInst);
 
-  for (const [bx, bz] of [
+  const binCoords: Array<[number, number]> = [
     [-14.8, 10.85],
     [14.8, 10.85],
     [-4.5, 28.5],
-  ]) {
-    const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.82, 12), darkMetalMat);
-    bin.position.set(bx, 0.41, bz);
-    group.add(bin);
+  ];
+  const binGeo = new THREE.CylinderGeometry(0.24, 0.2, 0.82, 12);
+  const binInst = new THREE.InstancedMesh(binGeo, darkMetalMat, binCoords.length);
+  for (let i = 0; i < binCoords.length; i++) {
+    const [bx, bz] = binCoords[i];
+    dummy.position.set(bx, 0.41, bz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    binInst.setMatrixAt(i, dummy.matrix);
+    colliders.push({
+      id: `exterior-bin-${i}`,
+      minX: bx - 0.28,
+      maxX: bx + 0.28,
+      minZ: bz - 0.28,
+      maxZ: bz + 0.28,
+      minY: 0,
+      maxY: 1.2,
+      active: true,
+    });
   }
+  binInst.instanceMatrix.needsUpdate = true;
+  group.add(binInst);
 
-  // Cobra-Head Streetlamps on BOTH Sides of the Boulevard
+  // Cobra-Head Streetlamps on BOTH Sides of the Boulevard (InstancedMesh: 32 -> 4 draw calls!)
   const lampBulbMat = new THREE.MeshStandardMaterial({
     color: 0xffdfad,
     emissive: new THREE.Color(0xffbb66),
@@ -1045,26 +1134,37 @@ export function buildExterior(
     [-25, 25.85, -1],
     [25, 25.85, -1],
   ];
-  for (const [lx, lz, armDirZ] of streetLampPositions) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.11, 5.6, 10), darkMetalMat);
-    pole.position.set(lx, 2.8, lz);
-    group.add(pole);
+  const lampPoleGeo = new THREE.CylinderGeometry(0.075, 0.11, 5.6, 10);
+  const lampArmGeo = new THREE.CylinderGeometry(0.045, 0.055, 1.65, 8).rotateX(Math.PI / 2);
+  const lampHeadGeo = new THREE.BoxGeometry(0.36, 0.1, 0.68);
+  const lampBulbGeo = new THREE.PlaneGeometry(0.28, 0.54).rotateX(Math.PI / 2);
 
-    const arm = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.045, 0.055, 1.65, 8).rotateX(Math.PI / 2),
-      darkMetalMat
-    );
-    arm.position.set(lx, 5.55, lz + armDirZ * 0.72);
-    group.add(arm);
+  const lampCount = streetLampPositions.length;
+  const lampPoleInst = new THREE.InstancedMesh(lampPoleGeo, darkMetalMat, lampCount);
+  const lampArmInst = new THREE.InstancedMesh(lampArmGeo, darkMetalMat, lampCount);
+  const lampHeadInst = new THREE.InstancedMesh(lampHeadGeo, darkMetalMat, lampCount);
+  const lampBulbInst = new THREE.InstancedMesh(lampBulbGeo, lampBulbMat, lampCount);
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.68), darkMetalMat);
-    head.position.set(lx, 5.56, lz + armDirZ * 1.45);
-    group.add(head);
+  for (let i = 0; i < lampCount; i++) {
+    const [lx, lz, armDirZ] = streetLampPositions[i];
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
 
-    const bulb = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.54), lampBulbMat);
-    bulb.rotation.x = Math.PI / 2;
-    bulb.position.set(lx, 5.5, lz + armDirZ * 1.45);
-    group.add(bulb);
+    dummy.position.set(lx, 2.8, lz);
+    dummy.updateMatrix();
+    lampPoleInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(lx, 5.55, lz + armDirZ * 0.72);
+    dummy.updateMatrix();
+    lampArmInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(lx, 5.56, lz + armDirZ * 1.45);
+    dummy.updateMatrix();
+    lampHeadInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(lx, 5.5, lz + armDirZ * 1.45);
+    dummy.updateMatrix();
+    lampBulbInst.setMatrixAt(i, dummy.matrix);
 
     if (Math.abs(lx) <= 15) {
       colliders.push({
@@ -1078,6 +1178,11 @@ export function buildExterior(
       });
     }
   }
+  lampPoleInst.instanceMatrix.needsUpdate = true;
+  lampArmInst.instanceMatrix.needsUpdate = true;
+  lampHeadInst.instanceMatrix.needsUpdate = true;
+  lampBulbInst.instanceMatrix.needsUpdate = true;
+  group.add(lampPoleInst, lampArmInst, lampHeadInst, lampBulbInst);
 
   // =========================================================================
   // 8. LIVE TRAFFIC SIGNALS AT (±13.5, 0, 16.0) & CROSSWALK BUTTON
@@ -1215,8 +1320,19 @@ export function buildExterior(
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
+    taxiSignMat: new THREE.MeshStandardMaterial({
+      color: 0xffe066,
+      emissive: new THREE.Color(0xffb822),
+      emissiveIntensity: 2.3,
+      roughness: 0.2,
+    }),
     tireGeo: new THREE.CylinderGeometry(0.34, 0.34, 0.24, 16).rotateX(Math.PI / 2),
     hubGeo: new THREE.CylinderGeometry(0.2, 0.2, 0.26, 10).rotateX(Math.PI / 2),
+    spokeGeo: new THREE.BoxGeometry(0.32, 0.05, 0.27),
+    beamPoolGeo: new THREE.PlaneGeometry(6.4, 2.3).rotateX(-Math.PI / 2),
+    headLightGeo: new THREE.BoxGeometry(0.08, 0.14, 0.34),
+    tailLightGeo: new THREE.BoxGeometry(0.08, 0.14, 0.4),
+    taxiSignGeo: new THREE.BoxGeometry(0.32, 0.18, 0.68),
   };
 
   const vehicleSpecs: Array<{
@@ -1238,20 +1354,37 @@ export function buildExterior(
   ];
 
   const vehicles: MovingVehicle[] = [];
-  for (const spec of vehicleSpecs) {
+  for (let i = 0; i < vehicleSpecs.length; i++) {
+    const spec = vehicleSpecs[i];
     const built = buildTrafficVehicle(spec.kind, spec.color, spec.dir, sharedVehicleMats);
     built.group.position.set(spec.startX, -0.05, spec.laneZ);
     group.add(built.group);
+
+    // Dynamic AABB collider updated every frame so players cannot ghost through vehicles
+    const carCollider: AABB = {
+      id: `traffic-vehicle-${i}`,
+      minX: spec.startX - built.halfLen,
+      maxX: spec.startX + built.halfLen,
+      minZ: spec.laneZ - built.halfWidth,
+      maxZ: spec.laneZ + built.halfWidth,
+      minY: 0,
+      maxY: 2.0,
+      active: Math.abs(spec.startX) < 22,
+    };
+    colliders.push(carCollider);
+
     vehicles.push({
       group: built.group,
       wheels: built.wheels,
       tailLightMat: built.tailLightMat,
+      collider: carCollider,
       laneZ: spec.laneZ,
       dir: spec.dir,
       x: spec.startX,
       speed: spec.cruise * 0.7,
       cruiseSpeed: spec.cruise,
       halfLen: built.halfLen,
+      halfWidth: built.halfWidth,
     });
   }
 
@@ -1347,6 +1480,31 @@ export function buildExterior(
   oppositeVinylGlow.position.set(7.5, 3.5, 27.6);
   group.add(oppositeVinylGlow);
 
+  const exteriorStaticLights: Array<{ light: THREE.Light; baseIntensity: number }> = [
+    { light: entranceSpot, baseIntensity: 22 },
+    { light: facadeWarmBounce, baseIntensity: 12 },
+    { light: leftStreetLight, baseIntensity: 24 },
+    { light: rightStreetLight, baseIntensity: 24 },
+    { light: oppositeStoreGlow, baseIntensity: 16 },
+    { light: oppositeVinylGlow, baseIntensity: 14 },
+  ];
+  let exteriorVisible = true;
+
+  const setActive = (visible: boolean, shadowsEnabled: boolean): void => {
+    exteriorVisible = visible;
+    group.visible = visible;
+    entranceSpot.castShadow = visible && shadowsEnabled;
+    for (let i = 0; i < exteriorStaticLights.length; i++) {
+      const entry = exteriorStaticLights[i];
+      entry.light.visible = visible;
+      entry.light.intensity = visible ? entry.baseIntensity : 0;
+    }
+    marqueeGlow.visible = visible;
+    if (!visible) {
+      marqueeGlow.intensity = 0;
+    }
+  };
+
   // =========================================================================
   // 12. PLAYABLE BOULEVARD PERIMETER COLLIDERS (x = -17.5..+17.5, z = 10..28.2)
   // =========================================================================
@@ -1370,12 +1528,14 @@ export function buildExterior(
     elapsed: number,
     playerPos: THREE.Vector3
   ): void => {
-    const bassPulse = audio.bass * 0.55;
-    for (const entry of pulsingNeonMats) {
-      const shimmer = Math.sin(elapsed * 2.4 + entry.phase) * 0.08;
-      entry.mat.emissiveIntensity = entry.base + bassPulse + shimmer;
+    if (exteriorVisible) {
+      const bassPulse = audio.bass * 0.55;
+      for (const entry of pulsingNeonMats) {
+        const shimmer = Math.sin(elapsed * 2.4 + entry.phase) * 0.08;
+        entry.mat.emissiveIntensity = entry.base + bassPulse + shimmer;
+      }
+      marqueeGlow.intensity = 17 + audio.bass * 6 + (audio.isDrop ? 4 : 0);
     }
-    marqueeGlow.intensity = 17 + audio.bass * 6 + (audio.isDrop ? 4 : 0);
 
     // Update Traffic Signals (18s auto cycle + crosswalk button override)
     if (forcedRedTimer > 0) {
@@ -1387,10 +1547,12 @@ export function buildExterior(
     const isAmber = !isRed && signalTimer >= 11.0;
     const isGreen = !isRed && !isAmber;
 
-    redSignalMat.emissiveIntensity = isRed ? 2.8 : 0.08;
-    amberSignalMat.emissiveIntensity = isAmber ? 2.6 : 0.08;
-    greenSignalMat.emissiveIntensity = isGreen ? 2.5 : 0.08;
-    crosswalkLedMat.emissiveIntensity = isRed ? 2.8 : 1.1;
+    if (exteriorVisible) {
+      redSignalMat.emissiveIntensity = isRed ? 2.8 : 0.08;
+      amberSignalMat.emissiveIntensity = isAmber ? 2.6 : 0.08;
+      greenSignalMat.emissiveIntensity = isGreen ? 2.5 : 0.08;
+      crosswalkLedMat.emissiveIntensity = isRed ? 2.8 : 1.1;
+    }
 
     if (hornCooldown > 0) {
       hornCooldown = Math.max(0, hornCooldown - dt);
@@ -1431,7 +1593,7 @@ export function buildExterior(
       }
 
       // 3. Smart Pedestrian Yield & Car Horn when Player Steps in Lane Ahead
-      if (Math.abs(playerPos.z - v.laneZ) < 1.9) {
+      if (playerPos.z > 10.0 && Math.abs(playerPos.z - v.laneZ) < 1.9) {
         const aheadDist = (playerPos.x - v.x) * v.dir - v.halfLen;
         if (aheadDist > -0.4 && aheadDist < 7.8) {
           targetSpeed = 0;
@@ -1452,18 +1614,27 @@ export function buildExterior(
       if (v.dir > 0 && v.x > WRAP_HALF) v.x -= WRAP_SPAN;
       if (v.dir < 0 && v.x < -WRAP_HALF) v.x += WRAP_SPAN;
 
-      v.group.position.x = v.x;
+      // Sync live dynamic vehicle AABB collider
+      v.collider.minX = v.x - v.halfLen;
+      v.collider.maxX = v.x + v.halfLen;
+      v.collider.minZ = v.laneZ - v.halfWidth;
+      v.collider.maxZ = v.laneZ + v.halfWidth;
+      v.collider.active = Math.abs(v.x) < 22.0;
 
-      // Spin wheels cleanly proportional to travel distance
-      const wheelSpin = (v.speed * dt) / 0.34;
-      for (let w = 0; w < v.wheels.length; w++) {
-        v.wheels[w].rotation.z -= wheelSpin;
+      if (exteriorVisible) {
+        v.group.position.x = v.x;
+
+        // Spin wheels cleanly proportional to travel distance
+        const wheelSpin = (v.speed * dt) / 0.34;
+        for (let w = 0; w < v.wheels.length; w++) {
+          v.wheels[w].rotation.z -= wheelSpin;
+        }
+
+        // Brighten brake lights when slowing or halted
+        v.tailLightMat.emissiveIntensity = braking || v.speed < 0.5 ? 3.4 : 1.55;
       }
-
-      // Brighten brake lights when slowing or halted
-      v.tailLightMat.emissiveIntensity = braking || v.speed < 0.5 ? 3.4 : 1.55;
     }
   };
 
-  return { colliders, interactables, consumeCarHornEvent, update };
+  return { group, colliders, interactables, consumeCarHornEvent, setActive, update };
 }

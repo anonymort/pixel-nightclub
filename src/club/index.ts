@@ -18,6 +18,7 @@ export interface ClubSystemsResult {
   cycleLightingProgram: () => { id: LightingProgram; label: string };
   getLightingProgram: () => { id: LightingProgram; label: string };
   update: (dt: number, audio: AudioReactiveState, elapsed: number) => void;
+  dispose: () => void;
 }
 
 export function buildClubSystems(
@@ -45,10 +46,17 @@ export function buildClubSystems(
   }
 
   function update(dt: number, audio: AudioReactiveState, elapsed: number): void {
-    djBooth.update(dt, audio, elapsed);
+    const activeProgram = lighting.getLightingProgram().id;
+    djBooth.update(dt, audio, elapsed, activeProgram);
     const hypeFactor = djBooth.getHypeFactor();
-    danceFloor.update(dt, audio, elapsed, hypeFactor);
+    danceFloor.update(dt, audio, elapsed, hypeFactor, activeProgram);
     lighting.update(dt, audio, elapsed, hypeFactor);
+  }
+
+  function dispose(): void {
+    djBooth.dispose();
+    danceFloor.dispose();
+    lighting.dispose();
   }
 
   return {
@@ -59,5 +67,6 @@ export function buildClubSystems(
     cycleLightingProgram,
     getLightingProgram,
     update,
+    dispose,
   };
 }

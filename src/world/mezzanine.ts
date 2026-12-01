@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import type { AABB, AudioReactiveState, Interactable, TextureLibrary } from '../types';
 import { MEZZANINE_Y } from '../config/layout';
+import type { SharedWorldResources } from './sharedMaterials';
 
 export interface MezzanineBuildResult {
+  group: THREE.Group;
   colliders: AABB[];
   interactables: Interactable[];
+  setLightsActive: (active: boolean) => void;
   update: (dt: number, audio: AudioReactiveState, elapsed: number) => void;
 }
 
@@ -20,23 +23,12 @@ const SKY_LOUNGE_DRINKS: SkyDrink[] = [
   { name: 'Midnight Espresso Martini', colorHex: 0xc97b3e, note: 'velvet cold brew & dark crema' },
 ];
 
-function tileTexture(
-  base: THREE.CanvasTexture,
-  repeatX: number,
-  repeatY: number
-): THREE.CanvasTexture {
-  const tex = base.clone();
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.needsUpdate = true;
-  return tex;
-}
-
 export function buildMezzanine(
   scene: THREE.Scene,
-  textures: TextureLibrary
+  textures: TextureLibrary,
+  shared: SharedWorldResources
 ): MezzanineBuildResult {
+  const tileTexture = shared.getTiledTexture;
   const group = new THREE.Group();
   group.name = 'level2-mezzanine';
   scene.add(group);
@@ -62,36 +54,16 @@ export function buildMezzanine(
     roughness: 0.78,
     metalness: 0.14,
   });
-  const darkMetalMat = new THREE.MeshStandardMaterial({
-    map: tileTexture(textures.metal, 2, 2),
-    color: 0x161822,
-    roughness: 0.34,
-    metalness: 0.85,
-  });
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xdcb358,
-    roughness: 0.24,
-    metalness: 0.9,
-  });
+  const darkMetalMat = shared.materials.darkMetal;
+  const brassMat = shared.materials.brass;
   const marbleMat = new THREE.MeshStandardMaterial({
     map: tileTexture(textures.concrete, 2, 3),
     color: 0x2a2434,
     roughness: 0.14,
     metalness: 0.26,
   });
-  const leatherMat = new THREE.MeshStandardMaterial({
-    map: tileTexture(textures.leather, 3, 2),
-    color: 0x4b2c52,
-    roughness: 0.34,
-    metalness: 0.16,
-  });
-  const smokedGlassMat = new THREE.MeshStandardMaterial({
-    color: 0x141d2e,
-    roughness: 0.08,
-    metalness: 0.26,
-    transparent: true,
-    opacity: 0.38,
-  });
+  const leatherMat = shared.materials.leather;
+  const smokedGlassMat = shared.materials.smokedGlass;
 
   // Balanced Emissive Neon & LED Accents (crisp color without blinding white bloom!)
   const goldLedMat = new THREE.MeshStandardMaterial({
@@ -151,7 +123,9 @@ export function buildMezzanine(
 
   // =========================================================================
   // 2. SMOKED-GLASS & BRASS BALCONY RAILINGS (Level 2 colliders minY: 3.1, maxY: 4.8!)
+  //    All vertical brass balusters batched into a single InstancedMesh!
   // =========================================================================
+  const balusterTransforms: THREE.Matrix4[] = [];
   const addBalconyRailing = (
     x0: number,
     z0: number,
@@ -194,13 +168,17 @@ export function buildMezzanine(
     glass.position.y = 0.54;
     railGroup.add(glass);
 
-    // Vertical brass balusters
+    // Collect vertical brass balusters for InstancedMesh
     const postCount = Math.max(2, Math.round(len / 1.8) + 1);
+    const dirX = len > 0.001 ? dx / len : 0;
+    const dirZ = len > 0.001 ? dz / len : 1;
     for (let i = 0; i < postCount; i++) {
       const t = i / (postCount - 1) - 0.5;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 1.04, 10), brassMat);
-      post.position.set(0, 0.52, t * len);
-      railGroup.add(post);
+      dummy.position.set(mx + dirX * t * len, Y + 0.52, mz + dirZ * t * len);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      balusterTransforms.push(dummy.matrix.clone());
     }
 
     group.add(railGroup);
@@ -230,23 +208,42 @@ export function buildMezzanine(
   addBalconyRailing(4.82, 3.78, 11.18, 3.78, 'mezz-cutout-east-front', goldLedMat);
   addBalconyRailing(4.84, 3.78, 4.84, 5.82, 'mezz-cutout-east-end', goldLedMat);
 
+  if (balusterTransforms.length > 0) {
+    const balusterGeo = new THREE.CylinderGeometry(0.026, 0.032, 1.04, 10);
+    const balusterInst = new THREE.InstancedMesh(balusterGeo, brassMat, balusterTransforms.length);
+    for (let i = 0; i < balusterTransforms.length; i++) {
+      balusterInst.setMatrixAt(i, balusterTransforms[i]);
+    }
+    balusterInst.instanceMatrix.needsUpdate = true;
+    group.add(balusterInst);
+  }
+
   // =========================================================================
   // 3. TWO SYMMETRICAL GRAND ILLUMINATED STAIRCASES (y = 0 -> 3.2)
   //    West: x = -5.2 (y=0) -> x = -11.2 (y=3.2), z = 3.8..5.8
   //    East: x = +5.2 (y=0) -> x = +11.2 (y=3.2), z = 3.8..5.8
+  //    Includes stepped underside blockers + side glass/stringer rail colliders!
   // =========================================================================
+  const stairStanchionTransforms: THREE.Matrix4[] = [];
+  const stairRunTotal = 6.0;
+  const stairSlopeLen = Math.hypot(stairRunTotal, Y);
+  const sharedStringerGeo = new THREE.BoxGeometry(stairSlopeLen, 0.24, 0.08);
+  const sharedHandrailGeo = new THREE.BoxGeometry(stairSlopeLen, 0.055, 0.065);
+  const sharedGlassPanelGeo = new THREE.BoxGeometry(stairSlopeLen - 0.1, 0.72, 0.024);
+
   const buildGrandStaircase = (side: -1 | 1): void => {
+    const sideName = side < 0 ? 'west' : 'east';
     const steps = 14;
     const xStart = side * 5.2; // bottom step edge (y = 0)
     const xEnd = side * 11.2; // top step meets landing (y = 3.2)
-    const runTotal = Math.abs(xEnd - xStart); // 6.0m
+    const runTotal = stairRunTotal;
     const stepRun = runTotal / steps;
     const stepRise = Y / steps;
     const stairZ = 4.8;
     const stairWidth = 1.96;
 
     const stairGroup = new THREE.Group();
-    stairGroup.name = side < 0 ? 'west-grand-staircase' : 'east-grand-staircase';
+    stairGroup.name = `${sideName}-grand-staircase`;
 
     // Instanced step treads & glowing LED nosing strips
     const treadGeo = new THREE.BoxGeometry(stepRun + 0.04, stepRise * 0.92, stairWidth);
@@ -276,35 +273,36 @@ export function buildMezzanine(
     stairGroup.add(treadInst, nosingInst);
 
     // Sloped steel side stringers & glowing sloped brass handrails along z = 3.84 & z = 5.76
-    const slopeLen = Math.hypot(runTotal, Y);
     const slopeAngle = Math.atan2(Y, runTotal) * (side < 0 ? -1 : 1);
     const midX = (xStart + xEnd) * 0.5;
     const midY = Y * 0.5;
 
     for (const railZ of [3.84, 5.76]) {
-      const stringer = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.24, 0.08), darkMetalMat);
+      const stringer = new THREE.Mesh(sharedStringerGeo, darkMetalMat);
       stringer.position.set(midX, midY - 0.14, railZ);
       stringer.rotation.z = slopeAngle;
       stairGroup.add(stringer);
 
-      const handrail = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.055, 0.065), brassMat);
+      const handrail = new THREE.Mesh(sharedHandrailGeo, brassMat);
       handrail.position.set(midX, midY + 0.94, railZ);
       handrail.rotation.z = slopeAngle;
       stairGroup.add(handrail);
 
-      const glassPanel = new THREE.Mesh(new THREE.BoxGeometry(slopeLen - 0.1, 0.72, 0.024), smokedGlassMat);
+      const glassPanel = new THREE.Mesh(sharedGlassPanelGeo, smokedGlassMat);
       glassPanel.position.set(midX, midY + 0.48, railZ);
       glassPanel.rotation.z = slopeAngle;
       stairGroup.add(glassPanel);
 
-      // 4 vertical stanchions connecting stringer to handrail
+      // Collect 4 vertical stanchions for InstancedMesh
       for (let p = 0; p < 4; p++) {
         const frac = p / 3;
         const px = xStart + side * frac * runTotal;
         const py = frac * Y;
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.96, 8), brassMat);
-        post.position.set(px, py + 0.48, railZ);
-        stairGroup.add(post);
+        dummy.position.set(px, py + 0.48, railZ);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        stairStanchionTransforms.push(dummy.matrix.clone());
       }
     }
 
@@ -314,10 +312,90 @@ export function buildMezzanine(
     stairGroup.add(entryGlow);
 
     group.add(stairGroup);
+
+    // Grand Staircase Colliders:
+    // Helper to convert |x| range [a, b] to signed [minX, maxX]
+    const xRange = (a: number, b: number): { minX: number; maxX: number } =>
+      side < 0 ? { minX: -b, maxX: -a } : { minX: a, maxX: b };
+
+    // 1. Front glass/stringer rail collider (z = 3.76..3.90):
+    //    - Lower/mid run |x| in [5.2, 8.95]: minY=0 blocks ground players clipping sideways onto mid-stairs
+    //    - High run |x| in [8.95, 11.2]: minY=1.95 guards stair climbers while keeping y<1.95 walkway clear to Arcade/Ruby
+    const lowRailX = xRange(5.2, 8.95);
+    const highRailX = xRange(8.95, 11.2);
+    const fullRailX = xRange(5.2, 11.2);
+    colliders.push(
+      {
+        id: `stair-${sideName}-front-rail-low`,
+        minX: lowRailX.minX,
+        maxX: lowRailX.maxX,
+        minZ: 3.76,
+        maxZ: 3.9,
+        minY: 0,
+        maxY: 4.5,
+        active: true,
+      },
+      {
+        id: `stair-${sideName}-front-rail-high`,
+        minX: highRailX.minX,
+        maxX: highRailX.maxX,
+        minZ: 3.76,
+        maxZ: 3.9,
+        minY: 1.95,
+        maxY: 4.5,
+        active: true,
+      },
+      {
+        id: `stair-${sideName}-back-rail`,
+        minX: fullRailX.minX,
+        maxX: fullRailX.maxX,
+        minZ: 5.7,
+        maxZ: 5.86,
+        minY: 0,
+        maxY: 4.5,
+        active: true,
+      }
+    );
+
+    // 2. Stepped underside solid blockers under the low/mid treads (|x| in [6.6, 8.95]):
+    //    Blocks ground-floor players (footY=0 -> 0.35 < maxY) while letting stair climbers pass overhead cleanly!
+    const underSegs: Array<[number, number, number]> = [
+      [6.6, 7.4, 0.65],
+      [7.4, 8.2, 1.05],
+      [8.2, 8.95, 1.48],
+    ];
+    for (let u = 0; u < underSegs.length; u++) {
+      const [xa, xb, maxY] = underSegs[u];
+      const rx = xRange(xa, xb);
+      colliders.push({
+        id: `stair-${sideName}-underside-${u}`,
+        minX: rx.minX,
+        maxX: rx.maxX,
+        minZ: 3.84,
+        maxZ: 5.76,
+        minY: 0,
+        maxY,
+        active: true,
+      });
+    }
   };
 
   buildGrandStaircase(-1);
   buildGrandStaircase(1);
+
+  if (stairStanchionTransforms.length > 0) {
+    const stanchionGeo = new THREE.CylinderGeometry(0.024, 0.028, 0.96, 8);
+    const stanchionInst = new THREE.InstancedMesh(
+      stanchionGeo,
+      brassMat,
+      stairStanchionTransforms.length
+    );
+    for (let i = 0; i < stairStanchionTransforms.length; i++) {
+      stanchionInst.setMatrixAt(i, stairStanchionTransforms[i]);
+    }
+    stanchionInst.instanceMatrix.needsUpdate = true;
+    group.add(stanchionInst);
+  }
 
   // =========================================================================
   // 4. LEVEL 2 SKY LOUNGE PROPS & INTERACTABLES
@@ -475,36 +553,52 @@ export function buildMezzanine(
     );
 
     let skyDrinkIdx = 0;
-    interactables.push({
-      id: 'sky-bar-order',
-      label: 'Order Sky Lounge Champagne',
-      position: new THREE.Vector3(11.55, Y + 1.15, -3.0),
-      radius: 2.6,
-      getLabel: () => `Order ${SKY_LOUNGE_DRINKS[skyDrinkIdx].name}`,
-      onInteract: (ctx) => {
-        const drink = SKY_LOUNGE_DRINKS[skyDrinkIdx];
-        skyDrinkIdx = (skyDrinkIdx + 1) % SKY_LOUNGE_DRINKS.length;
-        const intox = ctx.getIntoxication();
-        ctx.giveDrink(drink.name, drink.colorHex);
+    interactables.push(
+      {
+        id: 'sky-bar-order',
+        label: 'Order Sky Lounge Champagne',
+        position: new THREE.Vector3(11.55, Y + 1.15, -2.35),
+        radius: 2.6,
+        getLabel: () => `Order ${SKY_LOUNGE_DRINKS[skyDrinkIdx].name}`,
+        onInteract: (ctx) => {
+          const drink = SKY_LOUNGE_DRINKS[skyDrinkIdx];
+          skyDrinkIdx = (skyDrinkIdx + 1) % SKY_LOUNGE_DRINKS.length;
+          const intox = ctx.getIntoxication();
+          ctx.giveDrink(drink.name, drink.colorHex);
 
-        if (intox.drinksConsumed >= 8.5) {
-          ctx.showToast(
-            `Chloe (Sky Bar): Easy up here — one more and security's stepping in! Sip your ${drink.name} slow.`,
-            4800
-          );
-        } else if (intox.drinksConsumed >= 6.0) {
-          ctx.showToast(
-            `Chloe (Sky Bar): Living large in the Sky Lounge! Enjoy your ${drink.name} — pace yourself.`,
-            4600
-          );
-        } else {
-          ctx.showToast(
-            `Chloe (Sky Bar): Poured a chilled ${drink.name} (${drink.note}) — Press [F] to sip!`,
-            4400
-          );
-        }
+          if (intox.drinksConsumed >= 8.5) {
+            ctx.showToast(
+              `Chloe (Sky Bar): Easy up here — one more and security's stepping in! Sip your ${drink.name} slow.`,
+              4800
+            );
+          } else if (intox.drinksConsumed >= 6.0) {
+            ctx.showToast(
+              `Chloe (Sky Bar): Living large in the Sky Lounge! Enjoy your ${drink.name} — pace yourself.`,
+              4600
+            );
+          } else {
+            ctx.showToast(
+              `Chloe (Sky Bar): Poured a chilled ${drink.name} (${drink.note}) — Press [F] to sip!`,
+              4400
+            );
+          }
+        },
       },
-    });
+      {
+        id: 'sky-bar-water',
+        label: 'Order Chilled Sparkling Water / Espresso',
+        position: new THREE.Vector3(11.55, Y + 1.15, -4.35),
+        radius: 2.4,
+        onInteract: (ctx) => {
+          ctx.soberUp(1.0);
+          ctx.playSfx('water');
+          ctx.showToast(
+            'Chloe (Sky Bar): Chilled Pellegrino & cold espresso tonic — clear head, crisp view! (-1.0 drink)',
+            4200
+          );
+        },
+      }
+    );
   }
 
   // C. Balcony DMX Light-Show Console on South Center Overlook ((0, 3.2, 2.25))
@@ -592,11 +686,8 @@ export function buildMezzanine(
       position: new THREE.Vector3(0, Y + 1.15, 2.25),
       radius: 2.5,
       onInteract: (ctx) => {
-        const res = ctx.cycleLightingProgram();
-        ctx.showToast(
-          `DMX Console: Club lighting switched to "${res.label}"!`,
-          4200
-        );
+        ctx.cycleLightingProgram();
+        ctx.markMilestone('dmx-console');
       },
     });
   }
@@ -681,6 +772,13 @@ export function buildMezzanine(
   eastSkyLight.position.set(11.0, 5.45, -2.5);
   group.add(eastSkyLight);
 
+  const setLightsActive = (active: boolean): void => {
+    westGalleryLight.visible = active;
+    westGalleryLight.intensity = active ? 11 : 0;
+    eastSkyLight.visible = active;
+    eastSkyLight.intensity = active ? 13 : 0;
+  };
+
   const update = (_dt: number, audio: AudioReactiveState, elapsed: number): void => {
     const pulse = audio.bass * 0.22 + Math.sin(elapsed * 2.2) * 0.05;
     goldLedMat.emissiveIntensity = 0.85 + pulse;
@@ -693,5 +791,5 @@ export function buildMezzanine(
     }
   };
 
-  return { colliders, interactables, update };
+  return { group, colliders, interactables, setLightsActive, update };
 }

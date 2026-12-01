@@ -506,20 +506,30 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
   const metal = createMetalTexture(anisotropy);
   const acousticPanel = createAcousticPanelTexture(anisotropy);
 
-  const signCache = new Map<string, THREE.CanvasTexture>();
+  interface SignEntry {
+    canvas: HTMLCanvasElement;
+    tex: THREE.CanvasTexture;
+    text: string;
+    color: string;
+    bg: string;
+    width: number;
+    height: number;
+  }
 
-  const signTexture = (
+  const signCache = new Map<string, SignEntry>();
+  let fontRefreshScheduled = false;
+  let disposed = false;
+
+  const drawNeonSign = (
+    canvas: HTMLCanvasElement,
     text: string,
     color: string,
-    bg = '#07060f',
-    width = 1024,
-    height = 256
-  ): THREE.CanvasTexture => {
-    const cacheKey = `${text}|${color}|${bg}|${width}x${height}`;
-    const cached = signCache.get(cacheKey);
-    if (cached) return cached;
-
-    const [canvas, ctx] = makeCanvas(width, height);
+    bg: string,
+    width: number,
+    height: number
+  ): void => {
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
 
@@ -575,10 +585,73 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
     ctx.shadowBlur = 6;
     ctx.fillText(text, width * 0.5, height * 0.52);
     ctx.restore();
+  };
+
+  const scheduleOrbitronRefresh = (): void => {
+    if (fontRefreshScheduled || typeof document === 'undefined' || !('fonts' in document)) return;
+    try {
+      if (document.fonts.check('800 32px "Orbitron"')) return;
+      fontRefreshScheduled = true;
+      document.fonts.ready
+        .then(() => {
+          if (disposed) return;
+          for (const entry of signCache.values()) {
+            drawNeonSign(
+              entry.canvas,
+              entry.text,
+              entry.color,
+              entry.bg,
+              entry.width,
+              entry.height
+            );
+            entry.tex.needsUpdate = true;
+          }
+        })
+        .catch(() => {
+          // Font API rejected or unavailable; fallback font already rendered
+        });
+    } catch {
+      // Ignore environments without FontFaceSet support
+    }
+  };
+
+  const signTexture = (
+    text: string,
+    color: string,
+    bg = '#07060f',
+    width = 1024,
+    height = 256
+  ): THREE.CanvasTexture => {
+    const cacheKey = `${text}|${color}|${bg}|${width}x${height}`;
+    const cached = signCache.get(cacheKey);
+    if (cached) return cached.tex;
+
+    const [canvas] = makeCanvas(width, height);
+    drawNeonSign(canvas, text, color, bg, width, height);
 
     const tex = finalizeTexture(canvas, anisotropy, true, false);
-    signCache.set(cacheKey, tex);
+    signCache.set(cacheKey, { canvas, tex, text, color, bg, width, height });
+    scheduleOrbitronRefresh();
     return tex;
+  };
+
+  const dispose = (): void => {
+    disposed = true;
+    asphalt.dispose();
+    asphaltRoughness.dispose();
+    sidewalk.dispose();
+    brick.dispose();
+    brickBump.dispose();
+    concrete.dispose();
+    wood.dispose();
+    leather.dispose();
+    velvet.dispose();
+    metal.dispose();
+    acousticPanel.dispose();
+    for (const entry of signCache.values()) {
+      entry.tex.dispose();
+    }
+    signCache.clear();
   };
 
   return {
@@ -594,5 +667,6 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
     metal,
     acousticPanel,
     signTexture,
+    dispose,
   };
 }

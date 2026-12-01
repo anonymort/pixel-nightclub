@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { AABB, DoorController, Interactable, TextureLibrary } from '../types';
+import type { SharedWorldResources } from './sharedMaterials';
 
 export interface DoorsBuildResult {
+  group: THREE.Group;
   colliders: AABB[];
   doors: DoorController[];
   interactables: Interactable[];
@@ -22,23 +24,12 @@ interface InternalDoor {
   statusLedMat: THREE.MeshStandardMaterial;
 }
 
-function tileTexture(
-  base: THREE.CanvasTexture,
-  repeatX: number,
-  repeatY: number
-): THREE.CanvasTexture {
-  const tex = base.clone();
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.needsUpdate = true;
-  return tex;
-}
-
 export function buildDoors(
   scene: THREE.Scene,
-  textures: TextureLibrary
+  textures: TextureLibrary,
+  shared: SharedWorldResources
 ): DoorsBuildResult {
+  const tileTexture = shared.getTiledTexture;
   const group = new THREE.Group();
   group.name = 'club-doors';
   scene.add(group);
@@ -49,12 +40,7 @@ export function buildDoors(
   const doorById = new Map<DoorController['id'], InternalDoor>();
 
   // Shared Materials
-  const frameMat = new THREE.MeshStandardMaterial({
-    map: tileTexture(textures.metal, 2, 2),
-    color: 0x151720,
-    roughness: 0.34,
-    metalness: 0.85,
-  });
+  const frameMat = shared.materials.darkMetal;
   const heavyDoorMat = new THREE.MeshStandardMaterial({
     map: tileTexture(textures.wood, 1, 2),
     color: 0x1a1721,
@@ -73,18 +59,8 @@ export function buildDoors(
     roughness: 0.4,
     metalness: 0.84,
   });
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xd9b055,
-    roughness: 0.24,
-    metalness: 0.9,
-  });
-  const smokedGlassMat = new THREE.MeshStandardMaterial({
-    color: 0x101828,
-    roughness: 0.08,
-    metalness: 0.3,
-    transparent: true,
-    opacity: 0.48,
-  });
+  const brassMat = shared.materials.brass;
+  const smokedGlassMat = shared.materials.smokedGlass;
 
   function createLedMat(hex: number): THREE.MeshStandardMaterial {
     return new THREE.MeshStandardMaterial({
@@ -605,11 +581,7 @@ export function buildDoors(
     southPivot.position.set(0, 0, 0.87);
     rrRoot.add(southPivot);
 
-    const chromeHandleMat = new THREE.MeshStandardMaterial({
-      color: 0xdce4f0,
-      roughness: 0.16,
-      metalness: 0.94,
-    });
+    const chromeHandleMat = shared.materials.chrome;
 
     const buildRestroomLeaf = (pivot: THREE.Group, dirZ: 1 | -1): void => {
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.56, 0.85), heavyDoorMat);
@@ -888,6 +860,7 @@ export function buildDoors(
   };
 
   return {
+    group,
     colliders,
     doors: internalDoors.map((d) => d.controller),
     interactables,

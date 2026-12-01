@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import type { AABB, AudioReactiveState, Interactable, TextureLibrary } from '../types';
+import type { SharedWorldResources } from './sharedMaterials';
 
 export interface BackroomsBuildResult {
+  group: THREE.Group;
   colliders: AABB[];
   interactables: Interactable[];
+  setGreenRoomActive: (visible: boolean) => void;
+  setRestroomsActive: (visible: boolean) => void;
   update: (dt: number, audio: AudioReactiveState, elapsed: number) => void;
 }
 
@@ -15,23 +19,12 @@ const GLOWSTICK_PALETTE: Array<{ name: string; hex: number }> = [
   { name: 'Solar Gold', hex: 0xffc824 },
 ];
 
-function tileTexture(
-  base: THREE.CanvasTexture,
-  repeatX: number,
-  repeatY: number
-): THREE.CanvasTexture {
-  const tex = base.clone();
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.needsUpdate = true;
-  return tex;
-}
-
 export function buildBackrooms(
   scene: THREE.Scene,
-  textures: TextureLibrary
+  textures: TextureLibrary,
+  shared: SharedWorldResources
 ): BackroomsBuildResult {
+  const tileTexture = shared.getTiledTexture;
   const group = new THREE.Group();
   group.name = 'club-backrooms';
   scene.add(group);
@@ -73,51 +66,19 @@ export function buildBackrooms(
     roughness: 0.86,
     metalness: 0.05,
   });
-  const leatherSofaMat = new THREE.MeshStandardMaterial({
-    map: tileTexture(textures.leather, 3, 2),
-    color: 0x52314f,
-    roughness: 0.34,
-    metalness: 0.14,
-  });
+  const leatherSofaMat = shared.materials.leather;
   const rugMat = new THREE.MeshStandardMaterial({
     map: tileTexture(textures.velvet, 3, 4),
     color: 0x3e102e,
     roughness: 0.9,
     metalness: 0.03,
   });
-  const walnutMat = new THREE.MeshStandardMaterial({
-    map: tileTexture(textures.wood, 2, 2),
-    color: 0x382319,
-    roughness: 0.42,
-    metalness: 0.1,
-  });
-  const darkMetalMat = new THREE.MeshStandardMaterial({
-    map: tileTexture(textures.metal, 2, 2),
-    color: 0x181a24,
-    roughness: 0.34,
-    metalness: 0.84,
-  });
-  const chromeMat = new THREE.MeshStandardMaterial({
-    map: tileTexture(textures.metal, 2, 2),
-    color: 0xdce2ec,
-    roughness: 0.14,
-    metalness: 0.94,
-  });
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xdcb358,
-    roughness: 0.24,
-    metalness: 0.9,
-  });
-  const mirrorMat = new THREE.MeshStandardMaterial({
-    color: 0x262e42,
-    roughness: 0.05,
-    metalness: 0.96,
-  });
-  const porcelainMat = new THREE.MeshStandardMaterial({
-    color: 0xe6edf5,
-    roughness: 0.15,
-    metalness: 0.08,
-  });
+  const walnutMat = shared.materials.walnut;
+  const darkMetalMat = shared.materials.darkMetal;
+  const chromeMat = shared.materials.chrome;
+  const brassMat = shared.materials.brass;
+  const mirrorMat = shared.materials.mirror;
+  const porcelainMat = shared.materials.porcelain;
 
   // Balanced Emissive Neon & Lighting Accents (crisp color without whiteout glare)
   const warmBulbMat = new THREE.MeshStandardMaterial({
@@ -146,6 +107,7 @@ export function buildBackrooms(
   });
 
   const addRoomSign = (
+    parent: THREE.Object3D,
     text: string,
     color: string,
     x: number,
@@ -171,16 +133,20 @@ export function buildBackrooms(
     const face = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
     face.position.z = 0.04;
     holder.add(face);
-    group.add(holder);
+    parent.add(holder);
   };
 
   // =========================================================================
   // 1. BACKSTAGE GREEN ROOM & ARTIST LOUNGE (x = +14.0..+22.0, z = -16.5..-7.5, y = 3.5)
   // =========================================================================
+  const gr = new THREE.Group();
+  gr.name = 'backstage-green-room';
+  group.add(gr);
+
+  let grWarmLight!: THREE.PointLight;
+  let grAccentLight!: THREE.PointLight;
+
   {
-    const gr = new THREE.Group();
-    gr.name = 'backstage-green-room';
-    group.add(gr);
 
     // Floor & Ceiling
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 9.4), hardwoodFloorMat);
@@ -532,19 +498,19 @@ export function buildBackrooms(
     gr.add(fridgeGlow);
 
     // Glowing "GREEN ROOM" & "ON AIR" Neon Signs
-    addRoomSign('GREEN ROOM', '#ffb84d', 18.0, 2.48, -7.56, Math.PI, 2.2, 0.52);
-    addRoomSign('ON AIR', '#ff2a4d', 14.34, 2.86, -10.5, Math.PI / 2, 1.35, 0.38);
+    addRoomSign(gr, 'GREEN ROOM', '#ffb84d', 18.0, 2.48, -7.56, Math.PI, 2.2, 0.52);
+    addRoomSign(gr, 'ON AIR', '#ff2a4d', 14.34, 2.86, -10.5, Math.PI / 2, 1.35, 0.38);
 
     // Warm Readable Backstage Lights (finite distance, zero shadows -> 60fps!)
-    const grWarmLight = new THREE.PointLight(0xffd29a, 22, 15, 1.38);
+    grWarmLight = new THREE.PointLight(0xffd29a, 22, 15, 1.38);
     grWarmLight.position.set(18.8, 3.08, -12.8);
     gr.add(grWarmLight);
 
-    const grAccentLight = new THREE.PointLight(0xff6ae0, 14, 13, 1.45);
+    grAccentLight = new THREE.PointLight(0xff6ae0, 14, 13, 1.45);
     grAccentLight.position.set(16.0, 2.95, -10.2);
     gr.add(grAccentLight);
 
-    // Backstage Colliders (sealed perimeter + furniture)
+    // Backstage Colliders (sealed perimeter + furniture + vanity stool)
     colliders.push(
       { id: 'gr-east', minX: 21.85, maxX: 22.35, minZ: -16.7, maxZ: -7.3, active: true },
       { id: 'gr-north', minX: 14.0, maxX: 22.35, minZ: -16.8, maxZ: -16.3, active: true },
@@ -552,6 +518,7 @@ export function buildBackrooms(
       { id: 'gr-sofa', minX: 20.05, maxX: 21.85, minZ: -13.75, maxZ: -10.25, active: true },
       { id: 'gr-rider-table', minX: 18.14, maxX: 19.06, minZ: -12.94, maxZ: -11.06, active: true },
       { id: 'gr-vanity', minX: 16.85, maxX: 20.15, minZ: -16.45, maxZ: -15.65, active: true },
+      { id: 'gr-vanity-stool', minX: 19.08, maxX: 19.62, minZ: -15.49, maxZ: -14.95, minY: 0, maxY: 1.2, active: true },
       { id: 'gr-flight-cases', minX: 14.42, maxX: 15.48, minZ: -16.05, maxZ: -15.18, active: true },
       { id: 'gr-coat-rack', minX: 19.9, maxX: 21.3, minZ: -8.62, maxZ: -8.08, active: true },
       { id: 'gr-fridge', minX: 14.84, maxX: 15.56, minZ: -8.46, maxZ: -7.76, active: true }
@@ -567,9 +534,10 @@ export function buildBackrooms(
       getLabel: () => (passTaken ? 'Adjust Backstage Artist Pass' : 'Take Backstage Artist Pass'),
       onInteract: (ctx) => {
         passTaken = true;
+        passGroup.visible = false;
         ctx.giveAccessory('backstage-pass');
         ctx.showToast(
-          'Equipped Backstage Artist Pass lanyard — paparazzi are going to love this!',
+          'Equipped Backstage Artist Pass lanyard — paparazzi & DJ booth controls unlocked!',
           4200
         );
       },
@@ -581,13 +549,66 @@ export function buildBackrooms(
       label: 'Put On Neon Club Shades',
       position: new THREE.Vector3(17.8, 0.95, -15.7),
       radius: 2.5,
-      getLabel: () => (shadesTaken ? 'Check Neon Club Shades' : 'Put On Neon Club Shades'),
+      getLabel: () => (shadesTaken ? 'Toggle Neon Shades Visor' : 'Put On Neon Club Shades'),
       onInteract: (ctx) => {
-        shadesTaken = true;
-        ctx.giveAccessory('shades');
-        ctx.showToast('Equipped Neon Club Shades — instant after-hours icon.', 4200);
+        if (!shadesTaken) {
+          shadesTaken = true;
+          shadesGroup.visible = false;
+          ctx.giveAccessory('shades');
+          const visorOn = ctx.toggleShadesVisor();
+          ctx.showToast(
+            visorOn
+              ? 'Equipped Neon Club Shades — cyber visor tint engaged!'
+              : 'Equipped Neon Club Shades — instant after-hours icon.',
+            4200
+          );
+        } else {
+          const visorOn = ctx.toggleShadesVisor();
+          ctx.showToast(
+            visorOn ? 'Neon Club Shades: Visor tint ON.' : 'Neon Club Shades: Visor tint OFF.',
+            3200
+          );
+        }
       },
     });
+
+    const COSTUME_LABELS: Record<string, string> = {
+      'midnight-tux': 'Midnight Tuxedo',
+      'cyber-rave': 'Cyber Rave Fit',
+      'velvet-glamour': 'Velvet Glamour',
+      'street-icon': 'Street Icon',
+      'after-hours-gold': 'After-Hours Gold',
+    };
+    interactables.push(
+      {
+        id: 'backstage-wardrobe',
+        label: 'Swap Outfit at Rolling Wardrobe',
+        position: new THREE.Vector3(20.6, 1.35, -8.35),
+        radius: 2.5,
+        onInteract: (ctx) => {
+          const next = ctx.cycleCostume();
+          const label = COSTUME_LABELS[next] ?? next;
+          ctx.showToast(
+            `Backstage Wardrobe: Changed into "${label}" — ready for the cameras!`,
+            4200
+          );
+        },
+      },
+      {
+        id: 'backstage-fridge',
+        label: 'Grab Cold Water from Mini-Fridge',
+        position: new THREE.Vector3(15.2, 0.85, -8.15),
+        radius: 2.4,
+        onInteract: (ctx) => {
+          ctx.soberUp(1.0);
+          ctx.playSfx('water');
+          ctx.showToast(
+            'Backstage Mini-Fridge: Ice-cold mineral water — feeling refreshed! (-1.0 drink)',
+            4200
+          );
+        },
+      }
+    );
   }
 
   // =========================================================================
@@ -603,10 +624,14 @@ export function buildBackrooms(
   }
   const stallDoors: StallDoorState[] = [];
 
+  const rr = new THREE.Group();
+  rr.name = 'neon-restrooms';
+  group.add(rr);
+
+  let rrMirrorLight!: THREE.PointLight;
+  let rrStallLight!: THREE.PointLight;
+
   {
-    const rr = new THREE.Group();
-    rr.name = 'neon-restrooms';
-    group.add(rr);
 
     // Floor & Ceiling
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 7.9), slateFloorMat);
@@ -641,8 +666,9 @@ export function buildBackrooms(
     northWall.position.set(-17.5, 1.8, -14.64);
     rr.add(northWall);
 
-    const southWall = new THREE.Mesh(new THREE.BoxGeometry(7.4, 3.6, 0.32), restroomTileWallMat);
-    southWall.position.set(-17.5, 1.8, -6.86);
+    // South wall trimmed strictly to z in [-7.02, -6.90] so zero overlap with Arcade northWall ([-6.90, -6.78])!
+    const southWall = new THREE.Mesh(new THREE.BoxGeometry(7.4, 3.6, 0.12), restroomTileWallMat);
+    southWall.position.set(-17.5, 1.8, -6.96);
     rr.add(southWall);
 
     // Ceiling cyan/violet perimeter neon cove strips
@@ -669,30 +695,30 @@ export function buildBackrooms(
     rr.add(vanityUnderGlow);
 
     const sinkXs = [-18.5, -17.3, -16.1];
+    const basinGeo = new THREE.CylinderGeometry(0.24, 0.16, 0.16, 18);
+    const drainGeo = new THREE.CylinderGeometry(0.2, 0.13, 0.15, 18);
+    const spoutBaseGeo = new THREE.CylinderGeometry(0.018, 0.022, 0.24, 8);
+    const spoutArmGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.16, 8).rotateX(Math.PI / 2);
+    const soapGeo = new THREE.CylinderGeometry(0.035, 0.038, 0.14, 10);
+    const soapMat = new THREE.MeshStandardMaterial({ color: 0xe69f38, roughness: 0.25, metalness: 0.2 });
     for (const sx of sinkXs) {
-      const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.16, 0.16, 18), porcelainMat);
+      const basin = new THREE.Mesh(basinGeo, porcelainMat);
       basin.position.set(sx, 0.96, -7.34);
       rr.add(basin);
-      const innerDrain = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.13, 0.15, 18), slateFloorMat);
+      const innerDrain = new THREE.Mesh(drainGeo, slateFloorMat);
       innerDrain.position.set(sx, 0.975, -7.34);
       rr.add(innerDrain);
 
       // Arched chrome faucet
-      const spoutBase = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.24, 8), chromeMat);
+      const spoutBase = new THREE.Mesh(spoutBaseGeo, chromeMat);
       spoutBase.position.set(sx, 1.02, -7.12);
       rr.add(spoutBase);
-      const spoutArm = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.014, 0.014, 0.16, 8).rotateX(Math.PI / 2),
-        chromeMat
-      );
+      const spoutArm = new THREE.Mesh(spoutArmGeo, chromeMat);
       spoutArm.position.set(sx, 1.13, -7.2);
       rr.add(spoutArm);
 
       // Soap dispenser bottle
-      const soap = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.035, 0.038, 0.14, 10),
-        new THREE.MeshStandardMaterial({ color: 0xe69f38, roughness: 0.25, metalness: 0.2 })
-      );
+      const soap = new THREE.Mesh(soapGeo, soapMat);
       soap.position.set(sx + 0.3, 0.97, -7.24);
       rr.add(soap);
     }
@@ -718,10 +744,11 @@ export function buildBackrooms(
     rr.add(trashBin);
 
     // 3 Detailed Working Stalls along West Wall (x = -20.85..-19.1, z = -14.1..-8.7)
-    // Each stall holds an actual 3D porcelain toilet + toilet-paper holder; stalls 1 & 2 have openable hinged doors!
+    // Shared toilet geometries + per-toilet colliders + flush Easter egg!
     const stallDividerZs = [-14.1, -12.3, -10.5, -8.7];
+    const dividerGeo = new THREE.BoxGeometry(1.82, 2.08, 0.07);
     for (const sz of stallDividerZs) {
-      const divider = new THREE.Mesh(new THREE.BoxGeometry(1.82, 2.08, 0.07), darkMetalMat);
+      const divider = new THREE.Mesh(dividerGeo, darkMetalMat);
       divider.position.set(-20.02, 1.24, sz);
       rr.add(divider);
       colliders.push({
@@ -736,49 +763,60 @@ export function buildBackrooms(
       });
     }
 
-    const addPorcelainToilet = (tz: number): void => {
+    const toiletFootGeo = new THREE.CylinderGeometry(0.14, 0.18, 0.24, 14);
+    const toiletBowlGeo = new THREE.CylinderGeometry(0.22, 0.15, 0.22, 18);
+    const toiletSeatGeo = new THREE.TorusGeometry(0.17, 0.032, 10, 18).rotateX(Math.PI / 2);
+    const toiletTankGeo = new THREE.BoxGeometry(0.24, 0.44, 0.44);
+    const toiletLidGeo = new THREE.BoxGeometry(0.26, 0.04, 0.46);
+    const toiletLeverGeo = new THREE.BoxGeometry(0.03, 0.025, 0.09);
+    const tpBarGeo = new THREE.BoxGeometry(0.14, 0.04, 0.05);
+    const tpRollGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.11, 14).rotateZ(Math.PI / 2);
+
+    const addPorcelainToilet = (id: number, tz: number): void => {
       const toilet = new THREE.Group();
       toilet.position.set(-20.48, 0, tz);
 
-      // Pedestal foot & sculpted bowl
-      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.24, 14), porcelainMat);
+      const foot = new THREE.Mesh(toiletFootGeo, porcelainMat);
       foot.position.set(0.06, 0.12, 0);
       toilet.add(foot);
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.15, 0.22, 18), porcelainMat);
+      const bowl = new THREE.Mesh(toiletBowlGeo, porcelainMat);
       bowl.scale.set(1.22, 1, 0.92);
       bowl.position.set(0.1, 0.34, 0);
       toilet.add(bowl);
-      const seatRing = new THREE.Mesh(
-        new THREE.TorusGeometry(0.17, 0.032, 10, 18).rotateX(Math.PI / 2),
-        porcelainMat
-      );
+      const seatRing = new THREE.Mesh(toiletSeatGeo, porcelainMat);
       seatRing.scale.set(1.18, 1, 0.9);
       seatRing.position.set(0.1, 0.455, 0);
       toilet.add(seatRing);
 
-      // Ceramic rear flush tank + chrome flush lever
-      const tank = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.44, 0.44), porcelainMat);
+      const tank = new THREE.Mesh(toiletTankGeo, porcelainMat);
       tank.position.set(-0.22, 0.62, 0);
       toilet.add(tank);
-      const tankLid = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.04, 0.46), porcelainMat);
+      const tankLid = new THREE.Mesh(toiletLidGeo, porcelainMat);
       tankLid.position.set(-0.22, 0.85, 0);
       toilet.add(tankLid);
-      const lever = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.09), chromeMat);
+      const lever = new THREE.Mesh(toiletLeverGeo, chromeMat);
       lever.position.set(-0.1, 0.78, 0.18);
       toilet.add(lever);
 
-      // Wall-mounted Toilet Paper Roll Dispenser on stall divider
-      const tpBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.05), chromeMat);
+      const tpBar = new THREE.Mesh(tpBarGeo, chromeMat);
       tpBar.position.set(0.32, 0.64, -0.82);
       toilet.add(tpBar);
-      const tpRoll = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.055, 0.055, 0.11, 14).rotateZ(Math.PI / 2),
-        porcelainMat
-      );
+      const tpRoll = new THREE.Mesh(tpRollGeo, porcelainMat);
       tpRoll.position.set(0.32, 0.62, -0.78);
       toilet.add(tpRoll);
 
       rr.add(toilet);
+
+      colliders.push({
+        id: `rr-toilet-${id}`,
+        minX: -20.92,
+        maxX: -20.08,
+        minZ: tz - 0.28,
+        maxZ: tz + 0.28,
+        minY: 0,
+        maxY: 1.15,
+        active: true,
+      });
     };
 
     const stallConfigs: Array<{ id: number; z: number; occupied: boolean }> = [
@@ -786,12 +824,25 @@ export function buildBackrooms(
       { id: 2, z: -11.4, occupied: false },
       { id: 3, z: -9.6, occupied: true },
     ];
+    const transomGeo = new THREE.BoxGeometry(0.07, 0.14, 1.8);
+    const stallLedGeo = new THREE.BoxGeometry(0.03, 0.055, 0.2);
+    const stallDoorLeafGeo = new THREE.BoxGeometry(0.055, 1.98, 1.62);
+    const stallHandleGeo = new THREE.BoxGeometry(0.06, 0.22, 0.03);
+
+    let stall3KnockCount = 0;
+    const stall3Lines = [
+      'Stall #3: Occupied! Give me a sec!',
+      'Stall #3: Hey, still occupied — there are two wide-open stalls right next to me!',
+      'Stall #3: Seriously?! Stop knocking, the bass is rattling the lock!',
+      'Stall #3: Do you mind? I am texting my situationship in peace!',
+      'Stall #3: That is it — I am telling the VIP bouncer about you!',
+    ];
 
     for (const st of stallConfigs) {
-      addPorcelainToilet(st.z);
+      addPorcelainToilet(st.id, st.z);
 
       // Overhead transom header + vacant/occupied LED
-      const transom = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, 1.8), darkMetalMat);
+      const transom = new THREE.Mesh(transomGeo, darkMetalMat);
       transom.position.set(-19.12, 2.24, st.z);
       rr.add(transom);
 
@@ -802,7 +853,7 @@ export function buildBackrooms(
         emissiveIntensity: 1.05,
         roughness: 0.22,
       });
-      const led = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.055, 0.2), ledMat);
+      const led = new THREE.Mesh(stallLedGeo, ledMat);
       led.position.set(-19.07, 2.24, st.z);
       rr.add(led);
 
@@ -811,10 +862,10 @@ export function buildBackrooms(
       pivot.position.set(-19.12, 0, st.z - 0.82);
       rr.add(pivot);
 
-      const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.98, 1.62), walnutMat);
+      const doorLeaf = new THREE.Mesh(stallDoorLeafGeo, walnutMat);
       doorLeaf.position.set(0, 1.2, 0.82);
       pivot.add(doorLeaf);
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.03), chromeMat);
+      const handle = new THREE.Mesh(stallHandleGeo, chromeMat);
       handle.position.set(0.04, 1.08, 1.44);
       pivot.add(handle);
 
@@ -839,31 +890,47 @@ export function buildBackrooms(
         };
         stallDoors.push(doorState);
 
-        interactables.push({
-          id: `stall-door-${st.id}`,
-          label: `Open Stall #${st.id} Door`,
-          position: new THREE.Vector3(-19.05, 1.2, st.z),
-          radius: 2.1,
-          getLabel: () => (doorState.isOpen ? `Close Stall #${st.id} Door` : `Open Stall #${st.id} Door`),
-          onInteract: () => {
-            doorState.isOpen = !doorState.isOpen;
+        interactables.push(
+          {
+            id: `stall-door-${st.id}`,
+            label: `Open Stall #${st.id} Door`,
+            position: new THREE.Vector3(-19.05, 1.2, st.z),
+            radius: 2.1,
+            getLabel: () => (doorState.isOpen ? `Close Stall #${st.id} Door` : `Open Stall #${st.id} Door`),
+            onInteract: () => {
+              doorState.isOpen = !doorState.isOpen;
+            },
           },
-        });
+          {
+            id: `toilet-flush-${st.id}`,
+            label: `Flush Stall #${st.id} Toilet`,
+            position: new THREE.Vector3(-20.42, 0.88, st.z),
+            radius: 1.85,
+            onInteract: (ctx) => {
+              ctx.playSfx('flush');
+              ctx.showToast(
+                `Stall #${st.id}: *WHOOOSH!* Industrial club plumbing working overtime.`,
+                3600
+              );
+            },
+          }
+        );
       } else {
         interactables.push({
           id: 'stall-door-3',
-          label: 'Stall #3 (Occupied)',
+          label: 'Knock on Stall #3 (Occupied)',
           position: new THREE.Vector3(-19.05, 1.2, st.z),
           radius: 2.0,
           onInteract: (ctx) => {
-            ctx.showToast('Stall #3: Occupied! Give them a minute.', 4000);
+            ctx.showToast(stall3Lines[stall3KnockCount % stall3Lines.length], 4200);
+            stall3KnockCount++;
           },
         });
       }
     }
 
     // Glowing "POWDER ROOM" Neon Sign + Stylish Velvet "TOUCH UP" Lounge Bench on North Wall
-    addRoomSign('POWDER ROOM', '#ff3de0', -17.1, 2.48, -14.42, 0, 2.3, 0.48);
+    addRoomSign(rr, 'POWDER ROOM', '#ff3de0', -17.1, 2.48, -14.42, 0, 2.3, 0.48);
 
     const touchUpBench = new THREE.Mesh(
       new THREE.BoxGeometry(2.15, 0.44, 0.56),
@@ -910,11 +977,11 @@ export function buildBackrooms(
     }
 
     // Crisp Bright Restroom Illumination (2 balanced non-shadow PointLights!)
-    const rrMirrorLight = new THREE.PointLight(0xe0f6ff, 22, 13, 1.35);
+    rrMirrorLight = new THREE.PointLight(0xe0f6ff, 22, 13, 1.35);
     rrMirrorLight.position.set(-17.2, 2.85, -8.6);
     rr.add(rrMirrorLight);
 
-    const rrStallLight = new THREE.PointLight(0xdcc0ff, 16, 12, 1.4);
+    rrStallLight = new THREE.PointLight(0xdcc0ff, 16, 12, 1.4);
     rrStallLight.position.set(-17.6, 2.95, -12.3);
     rr.add(rrStallLight);
 
@@ -1004,23 +1071,30 @@ export function buildBackrooms(
     bowl.position.y = 0.88;
     gsGroup.add(bowl);
 
-    // 18 vibrant neon glowsticks fanned out in the bowl
+    // 18 vibrant neon glowsticks fanned out in the bowl (single InstancedMesh -> 1 draw call!)
     const stickGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.34, 8);
+    const stickMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 1.6,
+      roughness: 0.2,
+    });
+    const stickInst = new THREE.InstancedMesh(stickGeo, stickMat, 18);
+    const colorTmp = new THREE.Color();
     for (let i = 0; i < 18; i++) {
       const ang = (i / 18) * Math.PI * 2;
       const ringR = i % 2 === 0 ? 0.1 : 0.05;
       const colHex = GLOWSTICK_PALETTE[i % GLOWSTICK_PALETTE.length].hex;
-      const stickMat = new THREE.MeshStandardMaterial({
-        color: colHex,
-        emissive: new THREE.Color(colHex),
-        emissiveIntensity: 2.2,
-        roughness: 0.2,
-      });
-      const stick = new THREE.Mesh(stickGeo, stickMat);
-      stick.position.set(Math.cos(ang) * ringR, 0.99, Math.sin(ang) * ringR);
-      stick.rotation.set(Math.sin(ang) * 0.42, ang, -Math.cos(ang) * 0.42);
-      gsGroup.add(stick);
+      dummy.position.set(Math.cos(ang) * ringR, 0.99, Math.sin(ang) * ringR);
+      dummy.rotation.set(Math.sin(ang) * 0.42, ang, -Math.cos(ang) * 0.42);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      stickInst.setMatrixAt(i, dummy.matrix);
+      stickInst.setColorAt(i, colorTmp.setHex(colHex));
     }
+    stickInst.instanceMatrix.needsUpdate = true;
+    if (stickInst.instanceColor) stickInst.instanceColor.needsUpdate = true;
+    gsGroup.add(stickInst);
 
     group.add(gsGroup);
 
@@ -1054,6 +1128,22 @@ export function buildBackrooms(
     });
   }
 
+  const setGreenRoomActive = (visible: boolean): void => {
+    gr.visible = visible;
+    grWarmLight.visible = visible;
+    grWarmLight.intensity = visible ? 22 : 0;
+    grAccentLight.visible = visible;
+    grAccentLight.intensity = visible ? 14 : 0;
+  };
+
+  const setRestroomsActive = (visible: boolean): void => {
+    rr.visible = visible;
+    rrMirrorLight.visible = visible;
+    rrMirrorLight.intensity = visible ? 22 : 0;
+    rrStallLight.visible = visible;
+    rrStallLight.intensity = visible ? 16 : 0;
+  };
+
   const update = (dt: number, audio: AudioReactiveState, elapsed: number): void => {
     const pulse = audio.bass * 0.25 + Math.sin(elapsed * 2.3) * 0.06;
     cyanNeonMat.emissiveIntensity = 0.9 + pulse;
@@ -1073,5 +1163,5 @@ export function buildBackrooms(
     }
   };
 
-  return { colliders, interactables, update };
+  return { group, colliders, interactables, setGreenRoomActive, setRestroomsActive, update };
 }
