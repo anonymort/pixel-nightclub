@@ -26,6 +26,12 @@ export interface UICallbacks {
   onCycleCostume: () => CostumeId;
   onToggleMap: () => void;
   onCloseArcade: (finalScore: number, highScore: number) => void;
+  /** Fired as soon as an arcade round ends, so the score is saved even if the cabinet is never closed. */
+  onArcadeRoundComplete?: (finalScore: number, highScore: number) => void;
+  /** Pause-menu progress controls (MAT-825). */
+  onExportProgress?: () => void;
+  onImportProgress?: (fileText: string) => void;
+  onResetProgress?: () => void;
   onArcadeHitSfx: () => void;
   onPlayAgain: () => void;
   onShakeOffKo: () => void;
@@ -45,7 +51,6 @@ interface ActiveToast {
   removeTimer?: number;
 }
 
-const ARCADE_STORAGE_KEY = 'velvet-pulse-arcade-hi';
 
 const MILESTONE_META: ReadonlyArray<{ id: MilestoneId; label: string }> = [
   { id: 'coat-check', label: 'Check Coat at Vestibule' },
@@ -77,24 +82,6 @@ const COSTUME_NAMES: Record<CostumeId, string> = {
   'street-icon': 'Street Icon',
   'after-hours-gold': 'After-Hours Gold',
 };
-
-function readStoredHighScore(): number {
-  try {
-    const raw = window.localStorage.getItem(ARCADE_STORAGE_KEY);
-    const parsed = raw ? parseInt(raw, 10) : 0;
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function writeStoredHighScore(score: number): void {
-  try {
-    window.localStorage.setItem(ARCADE_STORAGE_KEY, String(Math.max(0, Math.round(score))));
-  } catch {
-    // Ignore private-browsing storage errors
-  }
-}
 
 export class ClubUI {
   private readonly root: HTMLElement;
@@ -192,7 +179,7 @@ export class ClubUI {
   private arcadeOpen = false;
   private arcadeFinished = false;
   private arcadeScore = 0;
-  private arcadeHighScore = readStoredHighScore();
+  private arcadeHighScore = 0;
   private arcadeCombo = 0;
   private arcadeBeatIndex = 0;
   private readonly arcadeTotalBeats = 5;
@@ -388,6 +375,7 @@ export class ClubUI {
       </div>
 
       <div class="vp-flash-overlay" id="vp-flash-overlay"></div>
+      <div class="vp-lights-up" id="vp-lights-up" aria-hidden="true"></div>
 
       <div class="vp-paparazzi-modal" id="vp-paparazzi-modal" role="dialog" aria-modal="true" aria-labelledby="vp-paparazzi-headline">
         <div class="vp-paparazzi-sheet">
@@ -577,6 +565,16 @@ export class ClubUI {
             <button type="button" class="vp-pause-btn" id="vp-costume-swap-btn">Swap Costume</button>
             <button type="button" class="vp-pause-btn" id="vp-open-map-btn">Club Map (TAB)</button>
           </div>
+          <section class="vp-progress" aria-labelledby="vp-progress-title">
+            <h3 class="vp-progress-title" id="vp-progress-title">Your Velvet Pulse record</h3>
+            <p class="vp-progress-summary" id="vp-progress-summary">First night here.</p>
+            <div class="vp-pause-grid vp-progress-actions">
+              <button type="button" class="vp-pause-btn" id="vp-export-progress-btn">Export Save</button>
+              <button type="button" class="vp-pause-btn" id="vp-import-progress-btn">Import Save</button>
+            </div>
+            <button type="button" class="vp-pause-btn vp-danger-btn" id="vp-reset-progress-btn">Reset Progress</button>
+            <input type="file" id="vp-import-progress-file" accept="application/json,.json" hidden />
+          </section>
         </div>
       </div>
     `;
@@ -777,6 +775,8 @@ export class ClubUI {
       this.hideKoModal();
       callbacks.onPlayAgain();
     });
+
+    this.bindProgressControls();
 
     this.bindTouchControls();
     this.updateNightStats({
@@ -1070,6 +1070,12 @@ export class ClubUI {
     return this.arcadeHighScore;
   }
 
+  /** Restore the saved arcade best from the player profile. */
+  setArcadeHighScore(score: number): void {
+    this.arcadeHighScore = Math.max(0, Math.round(score));
+    if (this.arcadeHighEl) this.arcadeHighEl.textContent = String(this.arcadeHighScore);
+  }
+
   openArcadeModal(cabinetName: string): void {
     this.setPauseVisible(false);
     this.setMapOpen(false);
@@ -1164,10 +1170,10 @@ export class ClubUI {
       let isNewRecord = false;
       if (this.arcadeScore > this.arcadeHighScore) {
         this.arcadeHighScore = this.arcadeScore;
-        writeStoredHighScore(this.arcadeHighScore);
         this.arcadeHighEl.textContent = String(this.arcadeHighScore);
         isNewRecord = true;
       }
+      this.callbacks.onArcadeRoundComplete?.(this.arcadeScore, this.arcadeHighScore);
       this.arcadeBeatCounterEl.textContent = 'ROUND COMPLETE';
       this.arcadeFeedbackEl.textContent = isNewRecord
         ? `NEW HIGH SCORE: ${this.arcadeScore} PTS!`
@@ -1295,6 +1301,19 @@ export class ClubUI {
     }
   }
 
+  /** Sync the pause-menu volume slider to a value restored from saved settings. */
+  setVolumeValue(volume: number): void {
+    const slider = this.root.querySelector('#vp-vol-slider') as HTMLInputElement | null;
+    if (slider) slider.value = String(volume);
+  }
+
+  /** Sync the pause-menu sensitivity slider and label to a restored value. */
+  setSensitivityValue(sensitivity: number): void {
+    const slider = this.root.querySelector('#vp-sens-slider') as HTMLInputElement | null;
+    if (slider) slider.value = String(sensitivity);
+    this.sensValEl.textContent = `${sensitivity.toFixed(1)}×`;
+  }
+
   setMutedState(muted: boolean): void {
     this.muteBadgeEl.textContent = muted ? 'Muted' : 'Audio On';
     this.muteBtnEl.textContent = muted ? 'Unmute Audio (M)' : 'Mute Audio (M)';
@@ -1355,7 +1374,12 @@ export class ClubUI {
     return this.paparazziModalEl.classList.contains('visible');
   }
 
-  showGameOver(snapshot: PaparazziSnapshot, loadout: PlayerLoadout, stats?: NightStats): void {
+  showGameOver(
+    snapshot: PaparazziSnapshot,
+    loadout: PlayerLoadout,
+    stats?: NightStats,
+    careerNote?: string
+  ): void {
     this.setPauseVisible(false);
     this.setMapOpen(false);
     this.setInteractPrompt(null);
@@ -1372,6 +1396,7 @@ export class ClubUI {
     } else {
       this.gameOverStatsEl.textContent = `Look: ${COSTUME_NAMES[loadout.costume]}`;
     }
+    if (careerNote) this.gameOverStatsEl.textContent += ` · ${careerNote}`;
 
     const collected = this.collectSouvenirs(loadout);
     this.gameOverItemsEl.textContent =
@@ -1383,7 +1408,12 @@ export class ClubUI {
     this.gameOverEl.classList.add('visible');
   }
 
-  showNightRecap(snapshot: PaparazziSnapshot, loadout: PlayerLoadout, stats: NightStats): void {
+  showNightRecap(
+    snapshot: PaparazziSnapshot,
+    loadout: PlayerLoadout,
+    stats: NightStats,
+    careerNote?: string
+  ): void {
     this.setPauseVisible(false);
     this.setMapOpen(false);
     this.setInteractPrompt(null);
@@ -1401,6 +1431,7 @@ export class ClubUI {
     ];
     if (stats.arcadeHighScore > 0) statBits.push(`Arcade Best: ${stats.arcadeHighScore}`);
     if (loadout.romancePartner) statBits.push(`♥ ${loadout.romancePartner}`);
+    if (careerNote) statBits.push(careerNote);
     this.gameOverStatsEl.textContent = statBits.join(' · ');
 
     const collected = this.collectSouvenirs(loadout);
@@ -1412,6 +1443,93 @@ export class ClubUI {
       ? `You and ${loadout.romancePartner} rode off into the city lights after a legendary night at Velvet Pulse.`
       : 'Your cab glides down the neon boulevard. What a night at Velvet Pulse!';
     this.gameOverEl.classList.add('visible');
+  }
+
+  // ---------- PERSISTENT PROGRESS (MAT-825) ----------
+
+  private bindProgressControls(): void {
+    const exportBtn = this.root.querySelector('#vp-export-progress-btn') as HTMLButtonElement | null;
+    const importBtn = this.root.querySelector('#vp-import-progress-btn') as HTMLButtonElement | null;
+    const resetBtn = this.root.querySelector('#vp-reset-progress-btn') as HTMLButtonElement | null;
+    const fileInput = this.root.querySelector('#vp-import-progress-file') as HTMLInputElement | null;
+
+    exportBtn?.addEventListener('click', () => this.callbacks.onExportProgress?.());
+    importBtn?.addEventListener('click', () => fileInput?.click());
+    fileInput?.addEventListener('change', () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (!file) return;
+      if (file.size > 200_000) {
+        this.showToast('That file is too large to be a Velvet Pulse save.', 3600);
+        return;
+      }
+      file
+        .text()
+        .then((text) => this.callbacks.onImportProgress?.(text))
+        .catch(() => this.showToast('Could not read that save file.', 3200));
+    });
+    resetBtn?.addEventListener('click', () => {
+      let confirmed = false;
+      try {
+        confirmed = window.confirm(
+          'Reset all Velvet Pulse progress? Nights, endings, stamps and unlocks will be wiped. ' +
+            'Your settings are kept. Tip: use Export Save first if you might want it back.'
+        );
+      } catch {
+        confirmed = false;
+      }
+      if (confirmed) this.callbacks.onResetProgress?.();
+    });
+  }
+
+  /** One-line lifetime summary shown in the Pause Menu. */
+  setProgressSummary(text: string): void {
+    const el = this.root.querySelector('#vp-progress-summary');
+    if (el) el.textContent = text;
+  }
+
+  /** Trigger a browser download of a text file (used for Export Save). */
+  downloadTextFile(filename: string, text: string, mime = 'application/json'): void {
+    try {
+      const blob = new Blob([text], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      this.showToast('Export failed in this browser.', 3200);
+    }
+  }
+
+  /** House-lights wash for closing time: 0 = off, 1 = full lights up. */
+  setLightsUp(level: number): void {
+    const el = this.root.querySelector('#vp-lights-up') as HTMLElement | null;
+    if (el) el.style.opacity = String(Math.max(0, Math.min(1, level)) * 0.55);
+  }
+
+  /** Closing Time recap (MAT-833): the night ran its full course. */
+  showClosingTimeRecap(
+    snapshot: PaparazziSnapshot,
+    loadout: PlayerLoadout,
+    stats: NightStats,
+    careerNote?: string
+  ): void {
+    this.showNightRecap(snapshot, loadout, stats, careerNote);
+    this.gameOverBadgeEl.textContent = `CLOSING TIME · ${stats.nightTimeLabel}`;
+    this.gameOverTitleEl.textContent = 'LIGHTS UP';
+    this.gameOverSaveEl.download = 'velvet-pulse-closing-time.png';
+    const collected = this.collectSouvenirs(loadout);
+    this.gameOverItemsEl.textContent =
+      collected.length > 0
+        ? `Night Souvenirs: ${collected.join(' · ')}`
+        : 'Last one out, ears ringing, the boulevard still glowing.';
+    this.gameOverQuoteEl.textContent = loadout.romancePartner
+      ? `The house lights caught you and ${loadout.romancePartner} still on the floor. Velvet Pulse, same time next week?`
+      : 'The house lights come up, the DJ waves goodnight and the bouncers usher out the last dancers. You closed the club.';
   }
 
   hideGameOver(): void {

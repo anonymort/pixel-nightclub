@@ -107,6 +107,8 @@ export class ClubAudioEngine {
   private sfxDelaySend: GainNode | null = null;
   private sfxDriveBus: GainNode | null = null;
   private masterGain: GainNode | null = null;
+  /** Extra master attenuation for the closing-time fade (1 = none). Never saved as a setting. */
+  private closingDuck = 1;
   private continuousSources: AudioScheduledSourceNode[] = [];
 
   // Preallocated buffers & FFT arrays
@@ -285,7 +287,7 @@ export class ClubAudioEngine {
       masterLimiter.release.value = 0.05;
 
       const masterGain = ctx.createGain();
-      masterGain.gain.value = this.state.muted ? 0 : this.state.volume;
+      masterGain.gain.value = this.state.muted ? 0 : this.state.volume * this.closingDuck;
       this.masterGain = masterGain;
 
       masterBus.connect(masterSoftClipper);
@@ -731,6 +733,12 @@ export class ClubAudioEngine {
     this.state.muted = !this.state.muted;
     this.applyMasterGain();
     return this.state.muted;
+  }
+
+  /** Set mute explicitly (e.g. restoring a saved preference) without resuming the AudioContext. */
+  setMuted(muted: boolean): void {
+    this.state.muted = muted;
+    this.applyMasterGain();
   }
 
   setVolume(v: number): void {
@@ -1204,10 +1212,20 @@ export class ClubAudioEngine {
     return this.state;
   }
 
-  private applyMasterGain(): void {
+  private applyMasterGain(timeConstant = 0.03): void {
     if (!this.ctx || !this.masterGain) return;
-    const target = this.state.muted ? 0 : this.state.volume;
-    this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
+    const target = this.state.muted ? 0 : this.state.volume * this.closingDuck;
+    this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, timeConstant);
+  }
+
+  /**
+   * Fade the whole mix towards `level` (0..1 of the player's volume) for the
+   * closing-time house-lights sequence. Separate from the volume setting, so the
+   * player's saved preference is untouched; call with 1 to restore.
+   */
+  setClosingDuck(level: number): void {
+    this.closingDuck = clamp01(level);
+    this.applyMasterGain(level < 1 ? 1.2 : 0.05);
   }
 
   // ---- Lookahead 16th-Note Music Sequencer ----

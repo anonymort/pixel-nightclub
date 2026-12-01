@@ -8,6 +8,15 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createTextureLibrary } from './engine/textures';
 import { PlayerController } from './engine/player';
 import { ClubUI } from './engine/ui';
+import { getBrowserStorage, loadSettings, saveSettings } from './engine/settings';
+import { createEventBus, ENDING_IDS, type EndingId } from './engine/events';
+import { ProfileStore, countEndingsSeen, type PlayerProfile } from './engine/profile';
+import {
+  CLOSING_MINUTES,
+  LIGHTS_UP_SECONDS,
+  advanceNightClock,
+  formatNightClock,
+} from './engine/nightClock';
 import { PaparazziStudio, type PaparazziSnapshot } from './engine/paparazzi';
 import { createIntoxicationPass } from './engine/intoxicationPass';
 import { PLAYER_RADIUS, PLAYER_SPAWN } from './config/layout';
@@ -36,6 +45,7 @@ import type {
 interface ExtendedAudioEngine {
   setSpeakerPositions?: (positions: THREE.Vector3[]) => void;
   unlockBonusTrack?: () => boolean;
+  setClosingDuck?: (level: number) => void;
   triggerBuildupDrop?: () => void;
   nudgeTempo?: () => number;
   triggerCuePad?: (padIndex: number) => void;
@@ -134,6 +144,8 @@ declare global {
       callCabEnding: () => void;
       markMilestone: (id: MilestoneId) => void;
       getNightStats: () => NightStats;
+      setNightMinutes: (minutes: number) => void;
+      getProfile: () => PlayerProfile;
       triggerBrawl: () => boolean;
       provokeNearest: () => PlayerCombatState;
       throwPunch: (allowImmediate?: boolean) => { swung: boolean; hit: boolean; combat: PlayerCombatState };
@@ -215,23 +227,6 @@ const COSTUME_NAMES: Record<CostumeId, string> = {
   'after-hours-gold': 'After-Hours Gold',
 };
 
-function formatNightClock(minutesFromElevenPm: number): { label: string; phase: string } {
-  const clamped = Math.max(0, Math.min(270, Math.floor(minutesFromElevenPm)));
-  const totalMinutes = 23 * 60 + clamped;
-  const hour24 = Math.floor(totalMinutes / 60) % 24;
-  const min = totalMinutes % 60;
-  const ampm = hour24 >= 12 ? 'PM' : 'AM';
-  const hour12 = hour24 % 12 || 12;
-  const label = `${hour12}:${String(min).padStart(2, '0')} ${ampm}`;
-
-  let phase = 'DOORS';
-  if (clamped >= 210) phase = 'AFTER HOURS';
-  else if (clamped >= 150) phase = 'LATE NIGHT';
-  else if (clamped >= 90) phase = 'PEAK HOUR';
-  else if (clamped >= 30) phase = 'WARMING UP';
-  return { label, phase };
-}
-
 function bootstrap(): void {
   const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
   const hudRoot = document.getElementById('hud-root') as HTMLElement;
@@ -306,6 +301,18 @@ function bootstrap(): void {
   // Bucket List milestones & visited zones
   const milestones = new Set<MilestoneId>();
   const visitedZones = new Set<AcousticZone>(['exterior']);
+
+  // Game event bus (MAT-832) + lifetime player profile (MAT-825)
+  const gameEvents = createEventBus();
+  const profileStore = new ProfileStore(getBrowserStorage());
+  profileStore.attach(gameEvents);
+  let nightStarted = false;
+  let nightEndRecorded = false;
+
+  // Closing time house-lights sequence (MAT-833)
+  let closingActive = false;
+  let closingTimer = 0;
+  let lastCallAnnounced = false;
 
   // Bouncer removal cinematic sequence (10/10 drinks -> permanent Game Over)
   let removalActive = false;
@@ -413,13 +420,61 @@ function bootstrap(): void {
   const markMilestoneHelper = (id: MilestoneId): void => {
     if (milestones.has(id)) return;
     milestones.add(id);
+    gameEvents.emit('milestone:unlocked', { id, total: milestones.size });
     syncNightStatsUI();
     ui.pulseStampBadge();
     ui.showToast(`Stamp Unlocked (${milestones.size}/10): ${MILESTONE_LABELS[id]}`, 3800);
   };
 
+  const describeProfile = (p: PlayerProfile): string => {
+    if (p.nightsFinished === 0 && p.nightsStarted <= 1) return 'First night here. Your record starts tonight.';
+    const endings = countEndingsSeen(p);
+    const parts = [
+      `${p.nightsFinished} night${p.nightsFinished === 1 ? '' : 's'} completed`,
+      `${p.milestonesEver.length}/10 stamps ever`,
+      `${p.zonesEver.length}/7 zones`,
+      `${endings}/${ENDING_IDS.length} endings`,
+    ];
+    if (p.arcadeHighScore > 0) parts.push(`arcade best ${p.arcadeHighScore}`);
+    return `${parts.join(' · ')}.`;
+  };
+
+  const syncProfileUI = (): void => {
+    if (!ui) return;
+    ui.setProgressSummary(describeProfile(profileStore.get()));
+  };
+
+  const startNightRecord = (): void => {
+    nightStarted = true;
+    nightEndRecorded = false;
+    gameEvents.emit('night:start', { costume: player.getLoadout().costume });
+  };
+
+  /**
+   * Record how tonight ended (once per night) and return a short career line for
+   * the recap card, e.g. "Night 4 · 2/4 endings seen".
+   */
+  const endNightRecord = (ending: EndingId): string | undefined => {
+    if (!nightStarted || nightEndRecorded) return undefined;
+    nightEndRecorded = true;
+    gameEvents.emit('night:end', {
+      ending,
+      nightMinutes,
+      milestones: Array.from(milestones),
+      visitedZones: Array.from(visitedZones),
+      drinksConsumed: player.getIntoxication().drinksConsumed,
+      costume: player.getLoadout().costume,
+    });
+    const p = profileStore.get();
+    const firstTime = p.endings[ending] === 1;
+    return `Night ${p.nightsFinished} · ${countEndingsSeen(p)}/${ENDING_IDS.length} endings seen${
+      firstTime ? ' · New ending!' : ''
+    }`;
+  };
+
   const syncPlayerEnabledForModals = (): void => {
     const blocked =
+      closingActive ||
       !ui.isEntered() ||
       ui.isAnyModalOpen() ||
       removalActive ||
@@ -430,7 +485,7 @@ function bootstrap(): void {
   };
 
   const setPauseState = (visible: boolean): void => {
-    if (!ui.isEntered() || gameEnded || removalActive || brawlEjectActive || playerKoActive) return;
+    if (!ui.isEntered() || gameEnded || closingActive || removalActive || brawlEjectActive || playerKoActive) return;
     ui.setPauseVisible(visible);
     if (visible && document.pointerLockElement) {
       document.exitPointerLock?.();
@@ -506,6 +561,7 @@ function bootstrap(): void {
     colorHex?: number
   ): void => {
     player.giveAccessory(item, colorHex);
+    gameEvents.emit('collectible:found', { item });
     audio.playUiSfx();
     ui.setLoadoutPills(player.getLoadout());
   };
@@ -560,6 +616,7 @@ function bootstrap(): void {
     }
     const partner = npcs.startPartnerDance(camera.position);
     player.setDancing(true);
+    gameEvents.emit('dance:started', { partner: partner ?? null });
     ui.setDancingIndicator(true, partner);
     audio.playUiSfx();
     if (partner) {
@@ -574,11 +631,13 @@ function bootstrap(): void {
   const setCostumeHelper = (costume: CostumeId): void => {
     player.setCostume(costume);
     ui.setSelectedCostume(costume);
+    gameEvents.emit('costume:changed', { costume });
   };
 
   const cycleCostumeHelper = (): CostumeId => {
     const next = player.cycleCostume();
     ui.setSelectedCostume(next);
+    gameEvents.emit('costume:changed', { costume: next });
     audio.playUiSfx();
     ui.showToast(`Wardrobe Swap: ${COSTUME_NAMES[next]}!`, 3400);
     return next;
@@ -595,7 +654,7 @@ function bootstrap(): void {
   };
 
   const callCabEndingHelper = (): void => {
-    if (removalActive || brawlEjectActive || playerKoActive || gameEnded) return;
+    if (removalActive || brawlEjectActive || playerKoActive || gameEnded || closingActive) return;
     gameEnded = true;
     audioExt.playSfx('cab');
     player.setControlLocked(true);
@@ -607,7 +666,9 @@ function bootstrap(): void {
       player.getLoadout(),
       'LEFT VELVET PULSE IN STYLE!'
     );
-    ui.showNightRecap(snapshot, player.getLoadout(), getNightStats());
+    const careerNote = endNightRecord('cab');
+    ui.showNightRecap(snapshot, player.getLoadout(), getNightStats(), careerNote);
+    syncProfileUI();
   };
 
   // ---------- WAVE 2: DISAGREEMENT -> BRAWL -> SECURITY EJECT / OUTDOOR KO ----------
@@ -821,7 +882,55 @@ function bootstrap(): void {
     return { swung: true, hit: true, combat: cloneCombatState() };
   };
 
+  // ---------- CLOSING TIME (MAT-833) ----------
+  const startClosingTime = (): void => {
+    if (closingActive || gameEnded || removalActive || brawlEjectActive || playerKoActive) return;
+    closingActive = true;
+    closingTimer = 0;
+    if (player.getLoadout().isDancing) {
+      player.setDancing(false);
+      ui.setDancingIndicator(false);
+    }
+    player.setControlLocked(true);
+    player.setEnabled(false);
+    ui.setInteractPrompt(null);
+    if (ui.isMapOpen()) ui.setMapOpen(false);
+    audioExt.setClosingDuck?.(0.15);
+    ui.showToast('3:30 AM: house lights up. Thank you and goodnight from Velvet Pulse!', 4400);
+  };
+
+  const updateClosingTime = (dt: number): void => {
+    if (!closingActive || gameEnded) return;
+    closingTimer += dt;
+    const t = Math.min(1, closingTimer / LIGHTS_UP_SECONDS);
+    ui.setLightsUp(t);
+    renderer.toneMappingExposure = 1.15 + t * 0.9;
+    if (closingTimer >= LIGHTS_UP_SECONDS) {
+      gameEnded = true;
+      if (document.pointerLockElement) {
+        document.exitPointerLock?.();
+      }
+      const snapshot = getPaparazziStudio().capture(
+        player.getLoadout(),
+        'CLOSED DOWN VELVET PULSE!'
+      );
+      const careerNote = endNightRecord('closing-time');
+      ui.showClosingTimeRecap(snapshot, player.getLoadout(), getNightStats(), careerNote);
+      syncProfileUI();
+    }
+  };
+
   const resetForNewNight = (): void => {
+    // Leaving a KO via Play Again ends the night as a knockout.
+    if (playerKoModalShown) endNightRecord('player-ko');
+
+    closingActive = false;
+    closingTimer = 0;
+    lastCallAnnounced = false;
+    ui.setLightsUp(0);
+    audioExt.setClosingDuck?.(1);
+    renderer.toneMappingExposure = 1.15;
+
     gameEnded = false;
     removalActive = false;
     removalTimer = 0;
@@ -887,6 +996,8 @@ function bootstrap(): void {
     ui.setPauseVisible(false);
     player.setEnabled(true);
     ui.showToast('Fresh night at VELVET PULSE — doors open at 11:00 PM!', 4200);
+    startNightRecord();
+    syncProfileUI();
   };
 
   const startBouncerRemovalSequence = (): void => {
@@ -928,6 +1039,7 @@ function bootstrap(): void {
     showToast: (text: string, duration?: number) => ui.showToast(text, duration),
     giveDrink: (drinkName: string, colorHex: number) => {
       player.giveDrink(drinkName, colorHex);
+      gameEvents.emit('drink:received', { name: drinkName });
       npcsExt.triggerBartenderServe(camera.position.y > 2.5);
       audio.playDrinkSfx();
       ui.setLoadoutPills(player.getLoadout());
@@ -956,6 +1068,7 @@ function bootstrap(): void {
     },
     soberUp: (drinksAmount: number) => {
       const nextState = player.soberUp(drinksAmount);
+      gameEvents.emit('drink:sobered', { amount: drinksAmount });
       audio.playUiSfx();
       ui.setIntoxicationHUD(nextState, player.isSoberingUp());
     },
@@ -992,6 +1105,7 @@ function bootstrap(): void {
     unlockBonusTrack: () => {
       const unlocked = audioExt.unlockBonusTrack ? audioExt.unlockBonusTrack() : true;
       if (unlocked) {
+        gameEvents.emit('bonus-track:unlocked', {});
         markMilestoneHelper('vinyl-secret');
       }
       return unlocked;
@@ -1093,6 +1207,7 @@ function bootstrap(): void {
     if (!ui.isEntered()) {
       ui.hideLanding();
       player.teleport(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z, 0, 0);
+      if (!nightStarted) startNightRecord();
       ui.showToast('Welcome to VELVET PULSE — Approach the bouncer or entrance doors.', 4500);
     }
     setPauseState(false);
@@ -1104,13 +1219,20 @@ function bootstrap(): void {
     }
   };
 
-  const toggleQuality = (): boolean => {
-    highQuality = !highQuality;
+  const settingsStorage = getBrowserStorage();
+
+  const applyQuality = (high: boolean): void => {
+    highQuality = high;
     bloomPass.enabled = highQuality;
     const pr = highQuality ? Math.min(window.devicePixelRatio || 1, 1.75) : 1;
     renderer.setPixelRatio(pr);
     composer.setPixelRatio(pr);
     ui.setQualityState(highQuality);
+  };
+
+  const toggleQuality = (): boolean => {
+    applyQuality(!highQuality);
+    saveSettings(settingsStorage, { highQuality });
     ui.showToast(
       highQuality ? 'Graphics: High (Neon Bloom On)' : 'Graphics: Performance (Bloom Off)',
       3200
@@ -1124,17 +1246,29 @@ function bootstrap(): void {
       setPauseState(false);
       player.requestPointerLock();
     },
-    onToggleMute: () => audio.toggleMute(),
-    onVolumeChange: (v) => audio.setVolume(v),
-    onSensitivityChange: (s) => player.setMouseSensitivity(s),
+    onToggleMute: () => {
+      const muted = audio.toggleMute();
+      saveSettings(settingsStorage, { muted });
+      return muted;
+    },
+    onVolumeChange: (v) => {
+      audio.setVolume(v);
+      saveSettings(settingsStorage, { volume: audio.state.volume });
+    },
+    onSensitivityChange: (s) => {
+      player.setMouseSensitivity(s);
+      saveSettings(settingsStorage, { mouseSensitivity: player.getMouseSensitivity() });
+    },
     onToggleInvertY: () => {
       const next = !player.getInvertY();
       player.setInvertY(next);
+      saveSettings(settingsStorage, { invertY: next });
       return next;
     },
     onToggleComfortMode: () => {
       const next = !player.getComfortMode();
       player.setComfortMode(next);
+      saveSettings(settingsStorage, { comfortMode: next });
       ui.showToast(
         next ? 'Comfort Mode: ON (Reduced motion & sway)' : 'Comfort Mode: OFF',
         3000
@@ -1156,6 +1290,28 @@ function bootstrap(): void {
       syncPlayerEnabledForModals();
     },
     onArcadeHitSfx: () => audioExt.playSfx('arcade'),
+    onArcadeRoundComplete: (finalScore, highScore) => {
+      gameEvents.emit('arcade:finished', { score: finalScore, highScore });
+    },
+    onExportProgress: () => {
+      const stamp = new Date().toISOString().slice(0, 10);
+      ui.downloadTextFile(`velvet-pulse-save-${stamp}.json`, profileStore.exportJson());
+      ui.showToast('Save exported.', 2600);
+    },
+    onImportProgress: (text) => {
+      if (profileStore.importJson(text)) {
+        applyProfileToGame();
+        ui.showToast('Save imported. Welcome back to Velvet Pulse.', 3400);
+      } else {
+        ui.showToast('That file is not a Velvet Pulse save. Nothing was changed.', 3800);
+      }
+    },
+    onResetProgress: () => {
+      profileStore.reset();
+      ui.setArcadeHighScore(0);
+      syncProfileUI();
+      ui.showToast('Progress reset. Settings kept.', 3200);
+    },
     onPlayAgain: () => resetForNewNight(),
     onShakeOffKo: () => shakeOffKoHelper(),
     onTouchMove: (x, y) => player.setTouchMove(x, y),
@@ -1175,8 +1331,10 @@ function bootstrap(): void {
         if (document.pointerLockElement) {
           document.exitPointerLock?.();
         }
+        const careerNote = endNightRecord('kickout');
+        syncProfileUI();
         if (lastKickoutSnapshot) {
-          ui.showGameOver(lastKickoutSnapshot, player.getLoadout(), getNightStats());
+          ui.showGameOver(lastKickoutSnapshot, player.getLoadout(), getNightStats(), careerNote);
         }
         return;
       }
@@ -1184,7 +1342,41 @@ function bootstrap(): void {
     },
   });
 
-  // Sync initial comfort mode (respecting prefers-reduced-motion)
+  // Restore saved settings. Anything never changed keeps its default, so Comfort Mode
+  // still follows prefers-reduced-motion until the player picks explicitly.
+  const savedSettings = loadSettings(settingsStorage);
+  if (savedSettings.volume !== undefined) audio.setVolume(savedSettings.volume);
+  if (savedSettings.muted !== undefined) audio.setMuted(savedSettings.muted);
+  if (savedSettings.mouseSensitivity !== undefined) {
+    player.setMouseSensitivity(savedSettings.mouseSensitivity);
+  }
+  if (savedSettings.invertY !== undefined) player.setInvertY(savedSettings.invertY);
+  if (savedSettings.comfortMode !== undefined) player.setComfortMode(savedSettings.comfortMode);
+  if (savedSettings.highQuality !== undefined && savedSettings.highQuality !== highQuality) {
+    applyQuality(savedSettings.highQuality);
+  }
+
+  // Restore lifetime progress (MAT-825): arcade best, unlocked bonus track, last outfit.
+  // Tonight's stamps and items still start fresh, as before.
+  function applyProfileToGame(): void {
+    const profile = profileStore.get();
+    ui.setArcadeHighScore(profile.arcadeHighScore);
+    if (profile.bonusTrackUnlocked) audioExt.unlockBonusTrack?.();
+    syncProfileUI();
+  }
+  applyProfileToGame();
+  const savedCostume = profileStore.get().lastCostume;
+  if (savedCostume && !ui.isEntered()) {
+    player.setCostume(savedCostume);
+    ui.setSelectedCostume(savedCostume);
+  }
+
+  // Sync pause-menu controls to the live state (saved or default)
+  ui.setVolumeValue(audio.state.volume);
+  ui.setSensitivityValue(player.getMouseSensitivity());
+  ui.setInvertYState(player.getInvertY());
+  ui.setMutedState(audio.state.muted);
+  ui.setQualityState(highQuality);
   ui.setComfortModeState(player.getComfortMode());
 
   // Global hotkeys (strictly ignoring OS meta/ctrl/alt shortcuts!)
@@ -1236,6 +1428,7 @@ function bootstrap(): void {
 
     if (e.code === 'KeyM') {
       const muted = audio.toggleMute();
+      saveSettings(settingsStorage, { muted });
       ui.setMutedState(muted);
       ui.showToast(muted ? 'Audio Muted' : 'Audio Unmuted', 3200);
     } else if (e.code === 'KeyT') {
@@ -1328,6 +1521,10 @@ function bootstrap(): void {
       callCabEnding: callCabEndingHelper,
       markMilestone: markMilestoneHelper,
       getNightStats,
+      setNightMinutes: (minutes: number) => {
+        nightMinutes = Math.max(0, Math.min(CLOSING_MINUTES, minutes));
+      },
+      getProfile: () => profileStore.get(),
       triggerBrawl: () => npcs.triggerBrawl(),
       provokeNearest: provokeNearestHelper,
       throwPunch: (allowImmediate = false) => throwPunchHelper(allowImmediate),
@@ -1450,14 +1647,32 @@ function bootstrap(): void {
     const simDt = isModalFreeze ? 0 : frameDt;
 
     elapsed += simDt;
+    updateClosingTime(frameDt);
 
     // Advance Night Progression Clock (11:00 PM -> 3:30 AM) while actively playing
-    if (ui.isEntered() && simDt > 0 && !removalActive && !brawlEjectActive && !playerKoActive) {
-      nightMinutes = Math.min(270, nightMinutes + simDt * 0.36);
+    if (
+      ui.isEntered() &&
+      simDt > 0 &&
+      !removalActive &&
+      !brawlEjectActive &&
+      !playerKoActive &&
+      !closingActive
+    ) {
+      const step = advanceNightClock(nightMinutes, simDt);
+      nightMinutes = step.minutes;
       const clock = formatNightClock(nightMinutes);
       ui.updateNightClock(clock.label, clock.phase);
-      const peakWeight = 1 - Math.abs(nightMinutes - 135) / 135;
+      const peakWeight = 1 - Math.abs(nightMinutes - CLOSING_MINUTES / 2) / (CLOSING_MINUTES / 2);
       renderer.toneMappingExposure = 1.15 + peakWeight * 0.07;
+      if (step.crossedLastCall && !lastCallAnnounced) {
+        lastCallAnnounced = true;
+        audioExt.playSfx('bell');
+        ui.showToast('3:00 AM: LAST CALL at the bar! House lights up at 3:30 AM.', 5200);
+        gameEvents.emit('night:last-call', { nightMinutes });
+      }
+      if (step.reachedClosing) {
+        startClosingTime();
+      }
     }
 
     // Subtle cinematic breathing on landing screen before entering
@@ -1711,6 +1926,7 @@ function bootstrap(): void {
     // Track visited zones & auto-award all-zones milestone
     if (ui.isEntered() && !visitedZones.has(latestAudioState.acousticZone)) {
       visitedZones.add(latestAudioState.acousticZone);
+      gameEvents.emit('zone:entered', { zone: latestAudioState.acousticZone, firstVisitTonight: true });
       syncNightStatsUI();
       if (visitedZones.size >= 7) {
         markMilestoneHelper('all-zones');
