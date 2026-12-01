@@ -12,9 +12,12 @@ A smooth 60 FPS web-based 3D first-person nightclub simulation built with **Vite
   - **Main Dance Floor & Walkable DJ Stage**: Custom GLSL LED tile dance floor synced to the Balcony DMX program, real-FFT 32-band LED video wall & desk fascia, volumetric DMX moving-head spotlights, lasers, bass-thumping subwoofer cones, **DJ Nova**, live DJ Booth controls (Filter/Buildup Drop trigger, Tempo Nudge, Beat-Quantized Cue Pads), and an interactive **CO2 Cryo Hype Cannon**.
   - **Main Bar & VIP Lounge**: 144+ instanced backlit liquor bottles, flair bartender **Rico**, 3-sip signature cocktails plus non-alcoholic Sparkling Water / Cold Espresso to sober up, neon glowstick dispenser, VIP gate & bouncer, tufted booths, celebrity guest **Lady Vance**, and **VIP Bottle Service** with table sparklers & crowd cheers.
   - **Level 2 Mezzanine & Sky Lounge**: Two symmetrical illuminated grand staircases climbing to the panoramic U-shaped balcony, **Sky Champagne Bar** with **Chloe**, and an interactive **Balcony DMX Light-Show Console** unifying 4 live club lighting programs (*Neon Pulse*, *Cyber Strobe*, *Velvet Chill*, *Rave Overdrive*) across lights, dance floor, and DJ booth.
-  - **Neon Arcade & Chill Lounge**: Playable **5-Beat Neon Arcade Rhythm Mini-Game** synced live to `audio.beatPhase` with `localStorage` high scores, jukebox, candlelit date booths, **4-Frame Photo Booth Strip** capture mode, and **Julian**.
-  - **The Ruby Room**: Underground crimson-grid techno vault with its own localized minimal-techno stem, diagonal laser bars, interactive vinyl scratch booth, Vinyl DJ **Vex**, and **Aria**.
+  - **Neon Arcade & Chill Lounge**: Expanded room accessed via an unobstructed neon doorway (`z = 2.70`), playable **5-Beat Neon Arcade Rhythm Mini-Game** synced live to `audio.beatPhase` with `localStorage` high scores, jukebox, candlelit date booths, **4-Frame Photo Booth Strip** capture mode, and **Julian**.
+  - **The Ruby Room**: Expanded underground crimson-grid techno vault accessed via an unobstructed neon doorway (`z = 2.70`), with its own localized minimal-techno stem, diagonal laser bars, interactive vinyl scratch booth, Vinyl DJ **Vex**, and **Aria**.
   - **Backstage Green Room & Restrooms**: Artist sofa with **Kairo**, Hollywood vanity mirror, **Rolling Wardrobe Rack** for mid-night costume swaps, cold-water mini-fridge, collectible Backstage Pass & **Club Shades** (with toggleable Neon Visor HUD/shader tint), bright restrooms with 3 stalls, flush Easter egg, escalating stall-knock banter, hand dryer, and cold-water sink sober-up.
+- **Zero-Gore Disagreement, Club Security & Street Brawl System**
+  - Start heated nightlife arguments (`X`) or throw costumed 1st-person punches (`C`) and hold guard (`Space`) with kinetic spark rings (strictly zero blood/gore).
+  - Brawling indoors triggers security whistles and a cinematic **Bouncer Ejection** onto the sidewalk (with a 20s club re-entry lockout), while street brawls continue to **Knockout** — sending rivals into a comical orbiting-stars slump or triggering a **severe-inebriation-style Player KO** dizzy slump with **"Shake It Off"** recovery.
 - **Night Progression Loop & HUD**
   - **Dynamic Night Clock** (`11:00 PM DOORS` → `1:30 AM PEAK HOUR` → `3:30 AM AFTER HOURS`), collapsible **Night Bucket List / Stamp Card** (`B`) tracking 10 nightlife milestones & all 7 zones, and a live **2-Floor Club Map & Zone Directory** (`Tab`).
   - Voluntary **Bus Shelter Night Recap** or **10/10 Bouncer Kickout** with instant in-game **Play Again** reset (no page reload required).
@@ -37,6 +40,9 @@ A smooth 60 FPS web-based 3D first-person nightclub simulation built with **Vite
 | `E` | Interact (doors, bouncers, bars, NPCs, arcade, DMX console, DJ booth, coat check, storefronts) |
 | `F` | Sip held cocktail (3 sips per drink) |
 | `V` | Toggle Solo / Partner Dance |
+| `X` | Provoke / Argue with nearby patron (escalates to brawl) |
+| `C` | Throw 1st-person punch (zero-gore kinetic brawl) |
+| `Space` (Hold) | Guard / Block incoming punches during combat (-70% composure loss) |
 | `Tab` | Toggle 2-Floor Club Map & Zone Directory |
 | `B` | Toggle Night Bucket List / Stamp Card |
 | `G` | Toggle Club Shades Neon Visor (once picked up) |

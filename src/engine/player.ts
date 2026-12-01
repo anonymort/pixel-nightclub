@@ -34,7 +34,19 @@ export interface PlayerCallbacks {
   onMaxIntoxication?: () => void;
   onToggleDance?: () => void;
   onDanceAutoStopped?: () => void;
+  onProvoke?: () => void;
+  onThrowPunch?: () => void;
+  onBlockChange?: (blocking: boolean) => void;
+  onHardBumpNpc?: (npcId: string) => void;
 }
+
+const COSTUME_SLEEVE_COLORS: Record<CostumeId, { sleeve: number; cuff: number }> = {
+  'midnight-tux': { sleeve: 0x181529, cuff: 0xe8c04d },
+  'cyber-rave': { sleeve: 0x131d3a, cuff: 0x00e5ff },
+  'velvet-glamour': { sleeve: 0x7c1034, cuff: 0xdca94a },
+  'street-icon': { sleeve: 0x0f513e, cuff: 0xf1eadf },
+  'after-hours-gold': { sleeve: 0xc8a156, cuff: 0xf7f1e5 },
+};
 
 export const COSTUME_ORDER: readonly CostumeId[] = [
   'midnight-tux',
@@ -129,6 +141,30 @@ export class PlayerController {
   private glowstickGroup: THREE.Group;
   private glowstickMat: THREE.MeshStandardMaterial;
 
+  // First-person costumed sleeve/glove combat forearms (zero gore!)
+  private combatArmsGroup: THREE.Group;
+  private leftFistGroup: THREE.Group;
+  private rightFistGroup: THREE.Group;
+  private sleeveMat: THREE.MeshStandardMaterial;
+  private cuffMat: THREE.MeshStandardMaterial;
+  private combatActive = false;
+  private spaceBlocking = false;
+  private forcedBlocking = false;
+  private blockBlend = 0;
+  private punchTimer = 0;
+  private punchCooldown = 0;
+  private punchHand: 0 | 1 = 1; // alternates 0 (left jab) / 1 (right hook)
+  private readonly punchDuration = 0.34;
+  private readonly punchCooldownDuration = 0.38;
+  private impactPitch = 0;
+  private impactRoll = 0;
+  private koDazeLevel = 0;
+  private isKnockedOut = false;
+  private koEyeDrop = 0;
+  private lastHardBumpTime = -10;
+  private lastKnownSpeed = 0;
+  private lastElapsed = 0;
+
   // Player carried accessories / loadout
   private hasVipPass = false;
   private hasBackstagePass = false;
@@ -183,6 +219,16 @@ export class PlayerController {
     this.glowstickMat = gs.mat;
     this.glowstickGroup.visible = false;
     this.camera.add(this.glowstickGroup);
+
+    // Build first-person costumed sleeve/glove combat forearms (hidden when idle)
+    const arms = this.createCombatArmsViewmodel();
+    this.combatArmsGroup = arms.root;
+    this.leftFistGroup = arms.leftArm;
+    this.rightFistGroup = arms.rightArm;
+    this.sleeveMat = arms.sleeveMat;
+    this.cuffMat = arms.cuffMat;
+    this.combatArmsGroup.visible = false;
+    this.camera.add(this.combatArmsGroup);
 
     this.syncCameraTransform(0, 0, 0);
     this.bindEvents();
@@ -346,6 +392,86 @@ export class PlayerController {
     return { group, mat };
   }
 
+  private createCombatArmsViewmodel(): {
+    root: THREE.Group;
+    leftArm: THREE.Group;
+    rightArm: THREE.Group;
+    sleeveMat: THREE.MeshStandardMaterial;
+    cuffMat: THREE.MeshStandardMaterial;
+  } {
+    const root = new THREE.Group();
+    const palette = COSTUME_SLEEVE_COLORS[this.costume];
+    const sleeveMat = new THREE.MeshStandardMaterial({
+      color: palette.sleeve,
+      roughness: 0.42,
+      metalness: 0.22,
+    });
+    const cuffMat = new THREE.MeshStandardMaterial({
+      color: palette.cuff,
+      emissive: palette.cuff,
+      emissiveIntensity: 0.28,
+      roughness: 0.25,
+      metalness: 0.5,
+    });
+    const gloveMat = new THREE.MeshStandardMaterial({
+      color: 0x16141f,
+      roughness: 0.36,
+      metalness: 0.25,
+    });
+    const knuckleAccentMat = new THREE.MeshStandardMaterial({
+      color: 0x00e5ff,
+      emissive: 0x00e5ff,
+      emissiveIntensity: 0.45,
+      roughness: 0.25,
+    });
+
+    const buildArm = (side: -1 | 1): THREE.Group => {
+      const arm = new THREE.Group();
+      // Tailored jacket forearm sleeve
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.052, 0.24, 14), sleeveMat);
+      sleeve.rotation.x = Math.PI * 0.5;
+      sleeve.position.set(0, 0, 0.06);
+      arm.add(sleeve);
+
+      // Decorative cuff trim
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.022, 14), cuffMat);
+      cuff.rotation.x = Math.PI * 0.5;
+      cuff.position.set(0, 0, -0.052);
+      arm.add(cuff);
+
+      // Stylized leather nightlife glove fist (zero gore!)
+      const fist = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.068, 0.082), gloveMat);
+      fist.position.set(0, 0.004, -0.105);
+      arm.add(fist);
+
+      const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.032, 0.052), gloveMat);
+      thumb.position.set(-side * 0.038, 0.018, -0.092);
+      thumb.rotation.z = side * 0.35;
+      arm.add(thumb);
+
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.012, 0.016), knuckleAccentMat);
+      strip.position.set(0, 0.028, -0.142);
+      arm.add(strip);
+
+      return arm;
+    };
+
+    const leftArm = buildArm(-1);
+    const rightArm = buildArm(1);
+    leftArm.position.set(-0.22, -0.32, -0.22);
+    rightArm.position.set(0.22, -0.32, -0.22);
+    root.add(leftArm, rightArm);
+
+    return { root, leftArm, rightArm, sleeveMat, cuffMat };
+  }
+
+  private syncCostumeSleeves(): void {
+    const palette = COSTUME_SLEEVE_COLORS[this.costume];
+    this.sleeveMat.color.setHex(palette.sleeve);
+    this.cuffMat.color.setHex(palette.cuff);
+    this.cuffMat.emissive.setHex(palette.cuff);
+  }
+
   private canControl(): boolean {
     return this.enabled && !this.controlLocked;
   }
@@ -363,11 +489,25 @@ export class PlayerController {
         this.sipDrink();
       } else if (code === 'KeyV' && !e.repeat) {
         this.callbacks.onToggleDance?.();
+      } else if (code === 'KeyX' && !e.repeat) {
+        this.callbacks.onProvoke?.();
+      } else if (code === 'KeyC' && !e.repeat) {
+        this.callbacks.onThrowPunch?.();
+      } else if (code === 'Space' && this.combatActive) {
+        e.preventDefault();
+        if (!this.spaceBlocking) {
+          this.spaceBlocking = true;
+          this.callbacks.onBlockChange?.(this.isBlocking());
+        }
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       this.keys.delete(e.code);
+      if (e.code === 'Space' && this.spaceBlocking) {
+        this.spaceBlocking = false;
+        this.callbacks.onBlockChange?.(this.isBlocking());
+      }
     };
 
     const onBlur = () => {
@@ -375,6 +515,10 @@ export class PlayerController {
       this.isDragging = false;
       this.touchMoveX = 0;
       this.touchMoveY = 0;
+      if (this.spaceBlocking) {
+        this.spaceBlocking = false;
+        this.callbacks.onBlockChange?.(this.isBlocking());
+      }
     };
 
     const onPointerLockChange = () => {
@@ -502,6 +646,50 @@ export class PlayerController {
     return this.footY;
   }
 
+  setCombatActive(active: boolean): void {
+    this.combatActive = active;
+    if (!active && (this.spaceBlocking || this.forcedBlocking)) {
+      this.spaceBlocking = false;
+      this.forcedBlocking = false;
+      this.callbacks.onBlockChange?.(false);
+    }
+  }
+
+  setForcedBlocking(blocking: boolean): boolean {
+    this.forcedBlocking = blocking;
+    this.callbacks.onBlockChange?.(this.isBlocking());
+    return this.isBlocking();
+  }
+
+  isBlocking(): boolean {
+    return this.forcedBlocking || (this.combatActive && this.spaceBlocking);
+  }
+
+  triggerPunchSwing(allowImmediate = false): boolean {
+    if (!allowImmediate && this.punchCooldown > 0) return false;
+    this.punchCooldown = this.punchCooldownDuration;
+    this.punchTimer = this.punchDuration;
+    this.punchHand = this.punchHand === 1 ? 0 : 1;
+    this.triggerImpactJolt(0.55);
+    return true;
+  }
+
+  triggerImpactJolt(strength = 1.0): void {
+    if (this.comfortMode) return;
+    this.impactPitch = Math.min(0.16, this.impactPitch + 0.065 * strength);
+    const dir = this.punchHand === 1 ? -1 : 1;
+    this.impactRoll = THREE.MathUtils.clamp(
+      this.impactRoll + dir * 0.085 * strength,
+      -0.22,
+      0.22
+    );
+  }
+
+  setKoDazeState(dazeLevel: number, knockedOut: boolean): void {
+    this.koDazeLevel = THREE.MathUtils.clamp(dazeLevel, 0, 1);
+    this.isKnockedOut = knockedOut;
+  }
+
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
@@ -584,6 +772,18 @@ export class PlayerController {
     this.coatCheckCount = 0;
     this.romancePartner = null;
     this.isDancing = false;
+    this.combatActive = false;
+    this.spaceBlocking = false;
+    this.forcedBlocking = false;
+    this.blockBlend = 0;
+    this.punchTimer = 0;
+    this.punchCooldown = 0;
+    this.impactPitch = 0;
+    this.impactRoll = 0;
+    this.koDazeLevel = 0;
+    this.isKnockedOut = false;
+    this.koEyeDrop = 0;
+    this.combatArmsGroup.visible = false;
     this.keys.clear();
     this.isDragging = false;
     this.touchMoveX = 0;
@@ -768,12 +968,14 @@ export class PlayerController {
 
   setCostume(costume: CostumeId): void {
     this.costume = costume;
+    this.syncCostumeSleeves();
   }
 
   cycleCostume(): CostumeId {
     const idx = COSTUME_ORDER.indexOf(this.costume);
     const next = COSTUME_ORDER[(idx + 1) % COSTUME_ORDER.length];
     this.costume = next;
+    this.syncCostumeSleeves();
     return next;
   }
 
@@ -1065,6 +1267,17 @@ export class PlayerController {
             if (vn < 0) {
               this.velocity.x -= nx * vn;
               this.velocity.z -= nz * vn;
+              // Detect hard sprinting/drunk shoulder bumps to prompt "[X] Argue"
+              if (
+                pass === 0 &&
+                !this.combatActive &&
+                this.lastElapsed - this.lastHardBumpTime > 4.0 &&
+                (this.lastKnownSpeed > 4.2 ||
+                  (this.lastKnownSpeed > 2.2 && this.getIntoxication().level > 0.15))
+              ) {
+                this.lastHardBumpTime = this.lastElapsed;
+                this.callbacks.onHardBumpNpc?.(c.id);
+              }
             }
           }
         }
@@ -1154,7 +1367,7 @@ export class PlayerController {
   private syncCameraTransform(bobY: number, pitchOffset: number, swayRoll: number): void {
     this.camera.position.set(
       this.position.x,
-      this.footY + PLAYER_EYE_HEIGHT + bobY,
+      this.footY + PLAYER_EYE_HEIGHT + this.koEyeDrop + bobY,
       this.position.z
     );
     const effectivePitch = THREE.MathUtils.clamp(this.pitch + pitchOffset, -1.45, 1.45);
@@ -1307,17 +1520,33 @@ export class PlayerController {
     this.footY += (targetFloor - this.footY) * (1 - Math.exp(-15 * dt));
     this.position.y = this.footY;
 
-    // Head-bob + dance-floor groove + progressive drunken dutch roll & pitch bob
+    // Head-bob + dance-floor groove + progressive drunken dutch roll & KO slump
+    this.lastElapsed = elapsed;
     const actualSpeed =
       Math.hypot(this.position.x - prevX, this.position.z - prevZ) / Math.max(dt, 0.001);
+    this.lastKnownSpeed = actualSpeed;
     const speedRatio = THREE.MathUtils.clamp(actualSpeed / 3.45, 0, 1.45);
     this.bobAmount += (speedRatio - this.bobAmount) * (1 - Math.exp(-10 * dt));
     this.bobPhase += dt * (6.8 + speedRatio * 3.2) * (speedRatio > 0.08 ? 1 : 0);
 
+    // Damped punch cooldown, impact jolt, and KO sidewalk slump (1.68m -> 0.68m)
+    if (this.punchCooldown > 0) {
+      this.punchCooldown = Math.max(0, this.punchCooldown - dt);
+    }
+    if (this.punchTimer > 0) {
+      this.punchTimer = Math.max(0, this.punchTimer - dt);
+    }
+    const joltDamp = Math.exp(-11 * dt);
+    this.impactPitch *= joltDamp;
+    this.impactRoll *= joltDamp;
+
+    const targetKoDrop = this.isKnockedOut ? -1.0 : 0; // drops eye height from 1.68m -> 0.68m
+    this.koEyeDrop += (targetKoDrop - this.koEyeDrop) * (1 - Math.exp(-(this.isKnockedOut ? 3.2 : 4.2) * dt));
+
     const onRubyFloor =
       this.footY < 1.0 &&
       this.position.x >= 15.8 &&
-      this.position.x <= 21.2 &&
+      this.position.x <= 23.2 &&
       this.position.z >= -4.4 &&
       this.position.z <= 2.0;
     const onFloor =
@@ -1330,6 +1559,7 @@ export class PlayerController {
     this.grooveSway += (targetGroove - this.grooveSway) * (1 - Math.exp(-5.0 * dt));
 
     const motionMult = this.comfortMode ? 0 : 1;
+    const effectiveDizzy = Math.max(intox, this.koDazeLevel);
     const walkBobY = Math.sin(this.bobPhase * 2) * 0.028 * this.bobAmount * (this.comfortMode ? 0.3 : 1);
     const beatBounceY =
       (this.isDancing
@@ -1340,13 +1570,15 @@ export class PlayerController {
 
     const drunkRoll =
       (Math.sin(elapsed * 1.45) * 0.65 + Math.sin(elapsed * 2.75) * 0.35) *
-      (intox * 0.14) *
+      (effectiveDizzy * 0.14 + this.koDazeLevel * 0.12) *
       motionMult;
     const drunkPitchBob =
       (Math.cos(elapsed * 1.8) * 0.65 + Math.sin(elapsed * 3.1) * 0.35) *
-      (intox * intox * 0.045) *
+      (effectiveDizzy * effectiveDizzy * 0.045) *
       motionMult;
-    const drunkBobY = Math.sin(elapsed * 2.2) * (intox * 0.025) * motionMult;
+    const koSlumpTiltPitch = this.isKnockedOut ? 0.18 * Math.min(1, Math.abs(this.koEyeDrop)) : 0;
+    const koSlumpRoll = this.isKnockedOut ? 0.24 * Math.min(1, Math.abs(this.koEyeDrop)) : 0;
+    const drunkBobY = Math.sin(elapsed * 2.2) * (effectiveDizzy * 0.025) * motionMult;
 
     const danceRoll =
       (this.isDancing
@@ -1354,12 +1586,18 @@ export class PlayerController {
         : Math.sin(audio.barPhase * Math.PI * 2) * 0.011 * this.grooveSway) * motionMult;
 
     const swayRoll =
-      Math.cos(this.bobPhase) * 0.006 * this.bobAmount * motionMult + danceRoll + drunkRoll;
+      Math.cos(this.bobPhase) * 0.006 * this.bobAmount * motionMult +
+      danceRoll +
+      drunkRoll +
+      koSlumpRoll +
+      this.impactRoll;
 
     // Smooth FOV breathing lerp (prevents sudden FOV snap when sobering)
     const targetFov =
-      !this.comfortMode && intox > 0.02
-        ? this.baseFov + (Math.sin(elapsed * 1.1) * 4.8 + audio.bass * 1.4) * intox
+      !this.comfortMode && effectiveDizzy > 0.02
+        ? this.baseFov +
+          (Math.sin(elapsed * 1.1) * 4.8 + audio.bass * 1.4) * effectiveDizzy +
+          this.koDazeLevel * 3.2
         : this.baseFov;
     const nextFov = this.camera.fov + (targetFov - this.camera.fov) * (1 - Math.exp(-8 * dt));
     if (Math.abs(nextFov - this.camera.fov) > 0.008) {
@@ -1369,9 +1607,57 @@ export class PlayerController {
 
     this.syncCameraTransform(
       walkBobY + beatBounceY + drunkBobY,
-      drunkPitchBob + dancePitchNod,
+      drunkPitchBob + dancePitchNod + koSlumpTiltPitch + this.impactPitch,
       swayRoll
     );
+
+    // Animate 1st-person costumed sleeve/glove combat forearms (punch hook + raised guard)
+    const blockingNow = this.isBlocking();
+    const targetBlock = blockingNow ? 1 : 0;
+    this.blockBlend += (targetBlock - this.blockBlend) * (1 - Math.exp(-16 * dt));
+    const punchActive = this.punchTimer > 0;
+    const showCombatArms =
+      !this.isKnockedOut && (punchActive || this.blockBlend > 0.03 || this.combatActive);
+    this.combatArmsGroup.visible = showCombatArms;
+    if (showCombatArms) {
+      const idleGuardBob = Math.sin(elapsed * 5.2) * 0.008;
+      const stanceRaise = this.combatActive ? 0.08 : 0;
+      const guardRaiseY = this.blockBlend * 0.14;
+      const guardInX = this.blockBlend * 0.065;
+      const guardZ = -0.22 - this.blockBlend * 0.04;
+
+      let leftPunchExt = 0;
+      let rightPunchExt = 0;
+      if (punchActive) {
+        const p = 1 - this.punchTimer / this.punchDuration;
+        // Fast snap forward (0 -> 0.38) then smooth retraction
+        const arc = p < 0.38 ? Math.sin((p / 0.38) * Math.PI * 0.5) : Math.cos(((p - 0.38) / 0.62) * Math.PI * 0.5);
+        if (this.punchHand === 0) leftPunchExt = arc;
+        else rightPunchExt = arc;
+      }
+
+      this.leftFistGroup.position.set(
+        -0.21 + guardInX + leftPunchExt * 0.14,
+        -0.31 + stanceRaise + guardRaiseY + idleGuardBob + leftPunchExt * 0.13,
+        guardZ - leftPunchExt * 0.19
+      );
+      this.leftFistGroup.rotation.set(
+        0.18 + this.blockBlend * 0.58 - leftPunchExt * 0.25,
+        0.22 - this.blockBlend * 0.35 - leftPunchExt * 0.38,
+        -0.15 - this.blockBlend * 0.45 - leftPunchExt * 0.3
+      );
+
+      this.rightFistGroup.position.set(
+        0.21 - guardInX - rightPunchExt * 0.14,
+        -0.31 + stanceRaise + guardRaiseY - idleGuardBob + rightPunchExt * 0.13,
+        guardZ - rightPunchExt * 0.19
+      );
+      this.rightFistGroup.rotation.set(
+        0.18 + this.blockBlend * 0.58 - rightPunchExt * 0.25,
+        -0.22 + this.blockBlend * 0.35 + rightPunchExt * 0.38,
+        0.15 + this.blockBlend * 0.45 + rightPunchExt * 0.3
+      );
+    }
 
     // Animate first-person held cocktail glass (right hand)
     if (this.drinkGroup.visible) {
@@ -1455,8 +1741,10 @@ export class PlayerController {
 
     disposeGroup(this.drinkGroup);
     disposeGroup(this.glowstickGroup);
+    disposeGroup(this.combatArmsGroup);
     this.camera.remove(this.drinkGroup);
     this.camera.remove(this.glowstickGroup);
+    this.camera.remove(this.combatArmsGroup);
   }
 }
 

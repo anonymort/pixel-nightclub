@@ -146,9 +146,9 @@ export function buildClubRooms(
   };
 
   // =========================================================================
-  // ROOM 1: NEON ARCADE & CHILL LOUNGE (x = -23.0..-14.0, z = -6.8..+5.6, y = 3.5)
-  //         Doorway at x = -14.0, z = +3.85..+5.35
-  //         NPCs: Julian at (-17.8, 0, -4.5) + lounging/arcade patrons
+  // ROOM 1: NEON ARCADE & CHILL LOUNGE (x = -25.0..-14.0, z = -6.8..+5.6, y = 3.5)
+  //         Wide-open 1.70m Doorway at x = -14.0, z = +1.85..+3.55 (center z = 2.70)
+  //         Spacious entry foyer & widened 11m room!
   // =========================================================================
   const arcade = new THREE.Group();
   arcade.name = 'neon-arcade-lounge';
@@ -159,13 +159,13 @@ export function buildClubRooms(
 
   {
     const floorMat = new THREE.MeshStandardMaterial({
-      map: tileTexture(textures.wood, 5, 6),
+      map: tileTexture(textures.wood, 6, 6),
       color: 0x3b2f45,
       roughness: 0.36,
       metalness: 0.1,
     });
     const wallMat = new THREE.MeshStandardMaterial({
-      map: tileTexture(textures.concrete, 6, 3),
+      map: tileTexture(textures.concrete, 7, 3),
       color: 0x26233d,
       roughness: 0.72,
       metalness: 0.1,
@@ -177,50 +177,50 @@ export function buildClubRooms(
       metalness: 0.06,
     });
 
-    // Floor & Ceiling
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 12.8), floorMat);
+    // Floor & Ceiling (widened to x = -25.0..-14.0, center x = -19.5)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(11.4, 12.8), floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(-18.5, 0, -0.6);
+    floor.position.set(-19.5, 0, -0.6);
     floor.receiveShadow = true;
     arcade.add(floor);
 
-    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.24, 12.9), ceilingMat);
-    ceiling.position.set(-18.5, 3.62, -0.6);
+    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.24, 12.9), ceilingMat);
+    ceiling.position.set(-19.5, 3.62, -0.6);
     arcade.add(ceiling);
 
-    // Perimeter Walls (x = -23.0 west, z = -6.8 north trimmed to [-6.90, -6.78] — zero overlap with Restrooms southWall!)
+    // Perimeter Walls (x = -25.0 west, z = -6.8 north trimmed to [-6.90, -6.78] — zero overlap with Restrooms southWall!)
     const westWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.7, 12.8), wallMat);
-    westWall.position.set(-23.14, 1.85, -0.6);
+    westWall.position.set(-25.14, 1.85, -0.6);
     arcade.add(westWall);
 
-    const northWall = new THREE.Mesh(new THREE.BoxGeometry(9.4, 3.7, 0.12), wallMat);
-    northWall.position.set(-18.5, 1.85, -6.84);
+    const northWall = new THREE.Mesh(new THREE.BoxGeometry(11.4, 3.7, 0.12), wallMat);
+    northWall.position.set(-19.5, 1.85, -6.84);
     arcade.add(northWall);
 
-    const southWall = new THREE.Mesh(new THREE.BoxGeometry(9.4, 3.7, 0.32), wallMat);
-    southWall.position.set(-18.5, 1.85, 5.74);
+    const southWall = new THREE.Mesh(new THREE.BoxGeometry(11.4, 3.7, 0.32), wallMat);
+    southWall.position.set(-19.5, 1.85, 5.74);
     arcade.add(southWall);
 
     // Subtle Ceiling Perimeter Neon Cove Strips
     const coveWest = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 11.8), violetNeonMat);
-    coveWest.position.set(-22.92, 3.38, -0.6);
+    coveWest.position.set(-24.92, 3.38, -0.6);
     arcade.add(coveWest);
-    const coveNorth = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.05, 0.05), tealNeonMat);
-    coveNorth.position.set(-18.5, 3.38, -6.72);
+    const coveNorth = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.05, 0.05), tealNeonMat);
+    coveNorth.position.set(-19.5, 3.38, -6.72);
     arcade.add(coveNorth);
-    const coveSouth = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.05, 0.05), violetNeonMat);
-    coveSouth.position.set(-18.5, 3.38, 5.52);
+    const coveSouth = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.05, 0.05), violetNeonMat);
+    coveSouth.position.set(-19.5, 3.38, 5.52);
     arcade.add(coveSouth);
 
     // Neon Header Sign on North Wall above Arcade Row
-    addSign(arcade, 'NEON ARCADE  ·  CHILL LOUNGE', '#00eeff', '#0b061a', -18.5, 2.75, -6.72, 0, 3.6, 0.52, 0.98);
+    addSign(arcade, 'NEON ARCADE  ·  CHILL LOUNGE', '#00eeff', '#0b061a', -19.5, 2.75, -6.72, 0, 3.9, 0.52, 0.98);
 
-    // 3 Retro Neon Arcade Cabinets along North Wall (z = -6.28, x = -20.4, -18.8, -17.2)
+    // 3 Retro Neon Arcade Cabinets along North Wall (z = -6.28, x = -21.2, -19.5, -17.8)
     // Shared geometries across all 3 cabinets; CRT screens pulled forward cleanly in front of z = +0.39!
     const cabinetSpecs: Array<{ x: number; title: string; accent: string; colorHex: number }> = [
-      { x: -20.4, title: 'NEON BEAT', accent: '#ff3ce0', colorHex: 0xff2bd6 },
-      { x: -18.8, title: 'SYNTH RUNNER', accent: '#00f0ff', colorHex: 0x00e5ff },
-      { x: -17.2, title: 'PULSE DRIFT', accent: '#ffd046', colorHex: 0xffb824 },
+      { x: -21.2, title: 'NEON BEAT', accent: '#ff3ce0', colorHex: 0xff2bd6 },
+      { x: -19.5, title: 'SYNTH RUNNER', accent: '#00f0ff', colorHex: 0x00e5ff },
+      { x: -17.8, title: 'PULSE DRIFT', accent: '#ffd046', colorHex: 0xffb824 },
     ];
     const cabBaseGeo = new THREE.BoxGeometry(0.84, 1.92, 0.78);
     const cabStripGeo = new THREE.BoxGeometry(0.02, 1.82, 0.03);
@@ -338,10 +338,10 @@ export function buildClubRooms(
       arcade.add(jb);
     }
 
-    // Classic Club Photo Booth in South-West Corner (-21.8, 0, 3.8)
+    // Classic Club Photo Booth in South-West Corner (-23.8, 0, 4.0) — clear of z = 2.70 entry foyer!
     {
       const pb = new THREE.Group();
-      pb.position.set(-21.8, 0, 3.8);
+      pb.position.set(-23.8, 0, 4.0);
 
       // Matte-black retro shell (open on +X side with crimson velvet curtain!)
       const pbBack = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.28, 1.65), darkMetalMat);
@@ -373,7 +373,7 @@ export function buildClubRooms(
       arcade.add(pb);
     }
 
-    // 2 Romantic Candlelit Velvet Date Booths along West Wall (x = -22.2, z = -2.6 and z = +0.8)
+    // 2 Romantic Candlelit Velvet Date Booths along West Wall (x = -24.2, z = -2.6 and z = +0.8)
     const dbSeatGeo = new THREE.BoxGeometry(0.95, 0.44, 2.2);
     const dbBackGeo = new THREE.BoxGeometry(0.32, 1.05, 2.3);
     const dbTrimGeo = new THREE.BoxGeometry(0.04, 0.04, 2.26);
@@ -383,7 +383,7 @@ export function buildClubRooms(
 
     for (const bz of [-2.6, 0.8]) {
       const db = new THREE.Group();
-      db.position.set(-22.2, 0, bz);
+      db.position.set(-24.2, 0, bz);
 
       const seat = new THREE.Mesh(dbSeatGeo, roseVelvetMat);
       seat.position.set(0.15, 0.22, 0);
@@ -409,28 +409,28 @@ export function buildClubRooms(
       arcade.add(db);
 
       colliders.push(
-        { id: `arcade-booth-${bz}`, minX: -22.95, maxX: -21.55, minZ: bz - 1.16, maxZ: bz + 1.16, minY: 0, maxY: 2.2, active: true },
-        { id: `arcade-table-${bz}`, minX: -21.42, maxX: -20.48, minZ: bz - 0.48, maxZ: bz + 0.48, minY: 0, maxY: 1.6, active: true }
+        { id: `arcade-booth-${bz}`, minX: -24.95, maxX: -23.55, minZ: bz - 1.16, maxZ: bz + 1.16, minY: 0, maxY: 2.2, active: true },
+        { id: `arcade-table-${bz}`, minX: -23.42, maxX: -22.48, minZ: bz - 0.48, maxZ: bz + 0.48, minY: 0, maxY: 1.6, active: true }
       );
     }
 
     // Warm Readable Localized Fill Lights (2 non-shadow PointLights!)
-    arcadeTealLight = new THREE.PointLight(0x52e8ff, 15, 14, 1.45);
-    arcadeTealLight.position.set(-18.4, 3.0, -3.5);
+    arcadeTealLight = new THREE.PointLight(0x52e8ff, 16, 16, 1.45);
+    arcadeTealLight.position.set(-19.5, 3.0, -3.5);
     arcade.add(arcadeTealLight);
 
-    arcadeWarmLight = new THREE.PointLight(0xffb574, 15, 14, 1.45);
-    arcadeWarmLight.position.set(-18.6, 3.0, 2.2);
+    arcadeWarmLight = new THREE.PointLight(0xffb574, 16, 16, 1.45);
+    arcadeWarmLight.position.set(-19.5, 3.0, 2.2);
     arcade.add(arcadeWarmLight);
 
-    // Arcade Perimeter & Fixture Colliders
+    // Arcade Perimeter & Fixture Colliders (widened to x = -25.0..-14.0!)
     colliders.push(
-      { id: 'arcade-west', minX: -23.35, maxX: -22.85, minZ: -7.0, maxZ: 5.9, minY: 0, maxY: 3.6, active: true },
-      { id: 'arcade-north', minX: -23.35, maxX: -14.0, minZ: -7.1, maxZ: -6.65, minY: 0, maxY: 3.6, active: true },
-      { id: 'arcade-south', minX: -23.35, maxX: -14.0, minZ: 5.45, maxZ: 5.95, minY: 0, maxY: 3.6, active: true },
-      { id: 'arcade-cabinets', minX: -20.9, maxX: -16.72, minZ: -6.72, maxZ: -5.68, minY: 0, maxY: 2.4, active: true },
+      { id: 'arcade-west', minX: -25.35, maxX: -24.85, minZ: -7.0, maxZ: 5.9, minY: 0, maxY: 3.6, active: true },
+      { id: 'arcade-north', minX: -25.35, maxX: -14.0, minZ: -7.1, maxZ: -6.65, minY: 0, maxY: 3.6, active: true },
+      { id: 'arcade-south', minX: -25.35, maxX: -14.0, minZ: 5.45, maxZ: 5.95, minY: 0, maxY: 3.6, active: true },
+      { id: 'arcade-cabinets', minX: -21.7, maxX: -17.3, minZ: -6.72, maxZ: -5.68, minY: 0, maxY: 2.4, active: true },
       { id: 'arcade-jukebox', minX: -16.02, maxX: -14.98, minZ: -6.62, maxZ: -5.74, minY: 0, maxY: 2.2, active: true },
-      { id: 'arcade-photobooth', minX: -22.65, maxX: -21.02, minZ: 2.92, maxZ: 4.68, minY: 0, maxY: 2.6, active: true }
+      { id: 'arcade-photobooth', minX: -24.65, maxX: -23.02, minZ: 3.12, maxZ: 4.88, minY: 0, maxY: 2.6, active: true }
     );
 
     // Arcade Interactables
@@ -440,7 +440,7 @@ export function buildClubRooms(
       {
         id: 'arcade-play',
         label: 'Play Neon Beat Arcade',
-        position: new THREE.Vector3(-18.8, 1.3, -5.72),
+        position: new THREE.Vector3(-19.5, 1.3, -5.72),
         radius: 2.6,
         getLabel: () => `Play ${arcadeGames[gameIdx]} Arcade`,
         onInteract: (ctx) => {
@@ -465,7 +465,7 @@ export function buildClubRooms(
       {
         id: 'photo-booth',
         label: 'Snap 4-Frame Photo Booth Strip',
-        position: new THREE.Vector3(-20.95, 1.3, 3.8),
+        position: new THREE.Vector3(-22.95, 1.3, 4.0),
         radius: 2.6,
         onInteract: (ctx) => {
           ctx.triggerPhotoBooth();
@@ -475,8 +475,8 @@ export function buildClubRooms(
   }
 
   // =========================================================================
-  // ROOM 2: THE RUBY ROOM — UNDERGROUND TECHNO VAULT (x = +14..+23, z = -6.8..+5.6, y = 3.5)
-  //         Doorway at x = +14.0, z = +3.85..+5.35
+  // ROOM 2: THE RUBY ROOM — UNDERGROUND TECHNO VAULT (x = +14..+25, z = -6.8..+5.6, y = 3.5)
+  //         Wide-open 1.70m Doorway at x = +14.0, z = +1.85..+3.55 (center z = 2.70)
   //         NPCs: Aria at (18.5, 0, -1.0), Underground Vinyl DJ at (18.5, 0, -5.0)
   // =========================================================================
   const rubyFloorMat = createRubyFloorMaterial();
@@ -491,17 +491,16 @@ export function buildClubRooms(
   let rubyAmberLight!: THREE.PointLight;
 
   {
-
     const rubyBrickMat = new THREE.MeshStandardMaterial({
-      map: tileTexture(textures.brick, 5, 2.2),
-      bumpMap: tileTexture(textures.brickBump, 5, 2.2),
+      map: tileTexture(textures.brick, 6, 2.2),
+      bumpMap: tileTexture(textures.brickBump, 6, 2.2),
       bumpScale: 0.045,
       color: 0x4b2430,
       roughness: 0.76,
       metalness: 0.08,
     });
     const rubySlateMat = new THREE.MeshStandardMaterial({
-      map: tileTexture(textures.concrete, 5, 6),
+      map: tileTexture(textures.concrete, 6, 6),
       color: 0x2a1f28,
       roughness: 0.3,
       metalness: 0.16,
@@ -513,54 +512,53 @@ export function buildClubRooms(
       metalness: 0.05,
     });
 
-    // Floor & Ceiling
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 12.8), rubySlateMat);
+    // Floor & Ceiling (widened to x = +14.0..+25.0, center x = +19.5)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(11.4, 12.8), rubySlateMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(18.5, 0, -0.6);
+    floor.position.set(19.5, 0, -0.6);
     floor.receiveShadow = true;
     ruby.add(floor);
 
-    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.24, 12.9), ceilingMat);
-    ceiling.position.set(18.5, 3.62, -0.6);
+    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.24, 12.9), ceilingMat);
+    ceiling.position.set(19.5, 3.62, -0.6);
     ruby.add(ceiling);
 
-    // Perimeter Walls (x = +23.0 east, z = -6.8 north, z = +5.6 south)
+    // Perimeter Walls (x = +25.0 east, z = -6.8 north, z = +5.6 south)
     const eastWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.7, 12.8), rubyBrickMat);
-    eastWall.position.set(23.14, 1.85, -0.6);
+    eastWall.position.set(25.14, 1.85, -0.6);
     ruby.add(eastWall);
 
-    const northWall = new THREE.Mesh(new THREE.BoxGeometry(9.4, 3.7, 0.32), rubyBrickMat);
-    northWall.position.set(18.5, 1.85, -6.94);
+    const northWall = new THREE.Mesh(new THREE.BoxGeometry(11.4, 3.7, 0.32), rubyBrickMat);
+    northWall.position.set(19.5, 1.85, -6.94);
     ruby.add(northWall);
 
-    const southWall = new THREE.Mesh(new THREE.BoxGeometry(9.4, 3.7, 0.32), rubyBrickMat);
-    southWall.position.set(18.5, 1.85, 5.74);
+    const southWall = new THREE.Mesh(new THREE.BoxGeometry(11.4, 3.7, 0.32), rubyBrickMat);
+    southWall.position.set(19.5, 1.85, 5.74);
     ruby.add(southWall);
 
     // Industrial Vault Ceiling Ribs & Diagonal Overhead Red Laser Bars
+    const rubyBeamGeo = new THREE.BoxGeometry(10.8, 0.22, 0.24);
     for (const rz of [-4.4, -1.6, 1.2, 4.0]) {
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.22, 0.24), darkMetalMat);
-      beam.position.set(18.5, 3.38, rz);
+      const beam = new THREE.Mesh(rubyBeamGeo, darkMetalMat);
+      beam.position.set(19.5, 3.38, rz);
       ruby.add(beam);
     }
+    const rubyLaserBarGeo = new THREE.CylinderGeometry(0.018, 0.018, 9.6, 8).rotateZ(Math.PI / 2);
     for (let l = 0; l < 4; l++) {
       const lz = -3.8 + l * 1.9;
-      const bar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.018, 0.018, 7.6, 8).rotateZ(Math.PI / 2),
-        rubyLaserMat
-      );
-      bar.position.set(18.5, 3.16, lz);
+      const bar = new THREE.Mesh(rubyLaserBarGeo, rubyLaserMat);
+      bar.position.set(19.5, 3.16, lz);
       bar.rotation.y = l % 2 === 0 ? 0.22 : -0.22;
       ruby.add(bar);
     }
 
-    // Pulsing Crimson Grid Mini-Dancefloor (x = 16.0..21.0, z = -4.2..+1.8, y = 0.02)
-    const danceFrame = new THREE.Mesh(new THREE.BoxGeometry(5.16, 0.024, 6.16), darkMetalMat);
-    danceFrame.position.set(18.5, 0.008, -1.2);
+    // Pulsing Crimson Grid Mini-Dancefloor (x = 16.5..22.5, z = -4.2..+1.8, y = 0.02 — spacious foyer at z = 2.70!)
+    const danceFrame = new THREE.Mesh(new THREE.BoxGeometry(6.16, 0.024, 6.16), darkMetalMat);
+    danceFrame.position.set(19.5, 0.008, -1.2);
     ruby.add(danceFrame);
-    const dancePlane = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 6.0), rubyFloorMat);
+    const dancePlane = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 6.0), rubyFloorMat);
     dancePlane.rotation.x = -Math.PI / 2;
-    dancePlane.position.set(18.5, 0.022, -1.2);
+    dancePlane.position.set(19.5, 0.022, -1.2);
     ruby.add(dancePlane);
 
     // Underground Vinyl Booth (front deck at z = -4.35, leaving z = -5.8..-4.75 open for Vinyl DJ NPC at (18.5, 0, -5.0)!)
@@ -605,17 +603,17 @@ export function buildClubRooms(
     }
 
     // Glowing "THE RUBY ROOM" Neon Sign on North Brick Wall
-    addSign(ruby, 'THE RUBY ROOM', '#ff3456', '#16040a', 18.5, 2.48, -6.72, 0, 3.2, 0.56, 1.05);
+    addSign(ruby, 'THE RUBY ROOM', '#ff3456', '#16040a', 19.5, 2.48, -6.72, 0, 3.4, 0.56, 1.05);
 
     // Towering Sub-Bass Speaker Cabinets in North Corners (shared geometries & cone mat)
     const spkCabGeo = new THREE.BoxGeometry(0.95, 2.15, 0.8);
     const spkConeGeo = new THREE.CylinderGeometry(0.32, 0.24, 0.08, 18).rotateX(Math.PI / 2);
     const spkConeMat = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.6, metalness: 0.3 });
     const spkRingGeo = new THREE.TorusGeometry(0.32, 0.016, 8, 20);
-    for (const sx of [15.1, 21.9]) {
+    for (const sx of [15.1, 23.7]) {
       const spk = new THREE.Group();
       spk.position.set(sx, 0, -5.85);
-      spk.rotation.y = sx < 18.5 ? 0.35 : -0.35;
+      spk.rotation.y = sx < 19.5 ? 0.35 : -0.35;
       const cab = new THREE.Mesh(spkCabGeo, darkMetalMat);
       cab.position.y = 1.075;
       spk.add(cab);
@@ -630,32 +628,32 @@ export function buildClubRooms(
       ruby.add(spk);
     }
 
-    // Velvet Bench Seating along East Wall (x = 22.35, z = -3.4..+2.2)
+    // Velvet Bench Seating along East Wall (x = 24.42, z = -3.4..+2.2)
     const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.44, 5.4), crimsonVelvetMat);
-    benchSeat.position.set(22.42, 0.22, -0.6);
+    benchSeat.position.set(24.42, 0.22, -0.6);
     ruby.add(benchSeat);
     const benchBack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.96, 5.45), crimsonVelvetMat);
-    benchBack.position.set(22.84, 0.5, -0.6);
+    benchBack.position.set(24.84, 0.5, -0.6);
     ruby.add(benchBack);
 
     // Warm Readable Crimson & Amber Bounce Lights (2 non-shadow PointLights!)
-    rubyCoreLight = new THREE.PointLight(0xff4c66, 16, 15, 1.45);
-    rubyCoreLight.position.set(18.5, 3.05, -2.0);
+    rubyCoreLight = new THREE.PointLight(0xff4c66, 17, 17, 1.45);
+    rubyCoreLight.position.set(19.5, 3.05, -2.0);
     ruby.add(rubyCoreLight);
 
-    rubyAmberLight = new THREE.PointLight(0xffa652, 14, 14, 1.45);
-    rubyAmberLight.position.set(18.5, 3.0, 2.6);
+    rubyAmberLight = new THREE.PointLight(0xffa652, 15, 16, 1.45);
+    rubyAmberLight.position.set(19.5, 3.0, 2.6);
     ruby.add(rubyAmberLight);
 
-    // Ruby Room Colliders
+    // Ruby Room Colliders (widened to x = +14.0..+25.0!)
     colliders.push(
-      { id: 'ruby-east', minX: 22.85, maxX: 23.35, minZ: -7.0, maxZ: 5.9, minY: 0, maxY: 3.6, active: true },
-      { id: 'ruby-north', minX: 14.0, maxX: 23.35, minZ: -7.1, maxZ: -6.65, minY: 0, maxY: 3.6, active: true },
-      { id: 'ruby-south', minX: 14.0, maxX: 23.35, minZ: 5.45, maxZ: 5.95, minY: 0, maxY: 3.6, active: true },
+      { id: 'ruby-east', minX: 24.85, maxX: 25.35, minZ: -7.0, maxZ: 5.9, minY: 0, maxY: 3.6, active: true },
+      { id: 'ruby-north', minX: 14.0, maxX: 25.35, minZ: -7.1, maxZ: -6.65, minY: 0, maxY: 3.6, active: true },
+      { id: 'ruby-south', minX: 14.0, maxX: 25.35, minZ: 5.45, maxZ: 5.95, minY: 0, maxY: 3.6, active: true },
       { id: 'ruby-dj-desk', minX: 17.18, maxX: 19.82, minZ: -4.74, maxZ: -3.96, minY: 0, maxY: 2.2, active: true },
       { id: 'ruby-spk-l', minX: 14.55, maxX: 15.65, minZ: -6.4, maxZ: -5.3, minY: 0, maxY: 2.5, active: true },
-      { id: 'ruby-spk-r', minX: 21.35, maxX: 22.45, minZ: -6.4, maxZ: -5.3, minY: 0, maxY: 2.5, active: true },
-      { id: 'ruby-bench', minX: 22.0, maxX: 22.95, minZ: -3.35, maxZ: 2.15, minY: 0, maxY: 1.6, active: true }
+      { id: 'ruby-spk-r', minX: 23.15, maxX: 24.25, minZ: -6.4, maxZ: -5.3, minY: 0, maxY: 2.5, active: true },
+      { id: 'ruby-bench', minX: 24.0, maxX: 24.95, minZ: -3.35, maxZ: 2.15, minY: 0, maxY: 1.6, active: true }
     );
 
     interactables.push({
@@ -682,18 +680,18 @@ export function buildClubRooms(
     arcadeVisible = visible;
     arcade.visible = visible;
     arcadeTealLight.visible = visible;
-    arcadeTealLight.intensity = visible ? 15 : 0;
+    arcadeTealLight.intensity = visible ? 16 : 0;
     arcadeWarmLight.visible = visible;
-    arcadeWarmLight.intensity = visible ? 15 : 0;
+    arcadeWarmLight.intensity = visible ? 16 : 0;
   };
 
   const setRubyActive = (visible: boolean): void => {
     rubyVisible = visible;
     ruby.visible = visible;
     rubyCoreLight.visible = visible;
-    rubyCoreLight.intensity = visible ? 16 : 0;
+    rubyCoreLight.intensity = visible ? 17 : 0;
     rubyAmberLight.visible = visible;
-    rubyAmberLight.intensity = visible ? 14 : 0;
+    rubyAmberLight.intensity = visible ? 15 : 0;
   };
 
   const update = (dt: number, audio: AudioReactiveState, elapsed: number): void => {

@@ -187,7 +187,7 @@ export class ContactShadowSystem {
     this.texture = createSoftShadowTexture();
     this.material = new THREE.MeshBasicMaterial({
       color: 0x000000,
-      map: this.texture ?? undefined,
+      ...(this.texture ? { map: this.texture } : {}),
       transparent: true,
       opacity: this.texture ? 1.0 : 0.38,
       depthWrite: false,
@@ -274,7 +274,7 @@ export class BrawlDirector {
     patrolBouncer: NPCEntity,
     spots: SpotRegistry
   ): boolean {
-    if (this.activeBrawl) return false;
+    if (this.activeBrawl || patrolBouncer.action !== 'bouncer-idle') return false;
 
     const candidates: NPCEntity[] = [];
     for (let i = 0; i < npcs.length; i++) {
@@ -538,6 +538,9 @@ export class PartnerDanceController {
         n.action === 'vip-seated' ||
         n.action === 'backstage-seated' ||
         n.action === 'brawl-fight' ||
+        n.action === 'player-argue' ||
+        n.action === 'player-brawl' ||
+        n.action === 'ko-dazed' ||
         n.action === 'walking'
       ) {
         continue;

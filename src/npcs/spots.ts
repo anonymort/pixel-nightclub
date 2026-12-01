@@ -90,11 +90,12 @@ export function createDanceSpots(): DanceSpot[] {
 }
 
 export function createBarStandSpots(): BarStandSpot[] {
+  // All bar standing spots fit cleanly inside z <= 1.20, keeping the z = 1.25..4.05 Arcade corridor unobstructed
   return [
-    { x: -7.05, z: -3.3, yaw: -Math.PI * 0.5, occupiedBy: null },
-    { x: -7.05, z: -1.55, yaw: -Math.PI * 0.46, occupiedBy: null },
-    { x: -7.05, z: 0.4, yaw: -Math.PI * 0.54, occupiedBy: null },
-    { x: -7.05, z: 2.75, yaw: -Math.PI * 0.5, occupiedBy: null },
+    { x: -7.05, z: -4.45, yaw: -Math.PI * 0.5, occupiedBy: null },
+    { x: -7.05, z: -2.85, yaw: -Math.PI * 0.48, occupiedBy: null },
+    { x: -7.05, z: -1.1, yaw: -Math.PI * 0.52, occupiedBy: null },
+    { x: -7.05, z: 0.85, yaw: -Math.PI * 0.5, occupiedBy: null },
   ];
 }
 

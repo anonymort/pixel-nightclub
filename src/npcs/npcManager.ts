@@ -8,6 +8,7 @@ import type {
   NPCCollisionAudit,
 } from '../types';
 import { disposeAvatarCache, disposeAvatarRig } from './avatarBuilder';
+import { CombatVfxSystem, PlayerCombatController } from './combat';
 import {
   BrawlDirector,
   ContactShadowSystem,
@@ -35,11 +36,14 @@ import {
   stepDJ,
   stepDancing,
   stepHostess,
+  stepKoDazed,
   stepMezzanineGuest,
   stepPaparazzi,
   stepPartnerDance,
   stepPauseState,
   stepPedestrian,
+  stepPlayerArgue,
+  stepPlayerBrawl,
   stepQueueWait,
   stepRestroomGuest,
   stepSkyBartender,
@@ -60,14 +64,17 @@ import {
   startNpcWalk,
   type BrawlEvent,
   type DynamicInteractableBinding,
+  type IncomingNpcSwing,
   type NPCAction,
   type NPCEntity,
   type NPCReactionState,
   type NamedNPCs,
+  type ProvokeResult,
+  type PunchHitResult,
   type Waypoint,
 } from './types';
 
-export type { BrawlEvent };
+export type { BrawlEvent, IncomingNpcSwing, ProvokeResult, PunchHitResult };
 
 export class NPCManager {
   readonly interactables: Interactable[];
@@ -82,6 +89,8 @@ export class NPCManager {
   private readonly navigation: NPCSpatialNavigation;
 
   private readonly heartPool: HeartParticlePool;
+  private readonly combatVfx: CombatVfxSystem;
+  private readonly playerCombat = new PlayerCombatController();
   private readonly contactShadows: ContactShadowSystem;
   private readonly brawlDirector = new BrawlDirector();
   private readonly partnerDance = new PartnerDanceController();
@@ -120,6 +129,7 @@ export class NPCManager {
 
     this.navigation = new NPCSpatialNavigation(worldColliders);
     this.heartPool = new HeartParticlePool(this.group);
+    this.combatVfx = new CombatVfxSystem(this.group);
     this.escortBouncer = new EscortBouncerController(this.group);
 
     const roster = spawnNPCRoster(this.group, this.spots);
@@ -217,9 +227,9 @@ export class NPCManager {
     if (bartenders.length === 0) return;
 
     const targetZ = clamp(
-      Math.abs(this.latestPlayerPos.x - -8.8) < 4.5 ? this.latestPlayerPos.z : -0.8,
-      -3.2,
-      2.2
+      Math.abs(this.latestPlayerPos.x - -8.8) < 4.5 ? this.latestPlayerPos.z : -1.2,
+      -3.5,
+      0.85
     );
     let chosen = bartenders[0];
     let bestDist = Math.abs(chosen.z - targetZ);
@@ -286,6 +296,66 @@ export class NPCManager {
     return this.partnerDance.start(playerPos, this.npcs, (x, y, z, count) =>
       this.heartPool.spawnBurst(x, y, z, count)
     );
+  }
+
+  provokeNearestNPC(playerPos: THREE.Vector3): ProvokeResult | null {
+    return this.playerCombat.provokeNearestNPC(playerPos, this.npcs);
+  }
+
+  landPlayerPunch(
+    playerPos: THREE.Vector3,
+    playerForward: THREE.Vector3
+  ): PunchHitResult {
+    return this.playerCombat.landPlayerPunch(
+      playerPos,
+      playerForward,
+      this.npcs,
+      this.navigation,
+      this.combatVfx
+    );
+  }
+
+  consumeIncomingNpcSwing(): IncomingNpcSwing | null {
+    return this.playerCombat.consumeIncomingNpcSwing();
+  }
+
+  alertIndoorSecurity(playerPos: THREE.Vector3): void {
+    this.playerCombat.alertIndoorSecurity(playerPos, this.named.patrolBouncer);
+  }
+
+  isSecurityNearBrawl(playerPos: THREE.Vector3): boolean {
+    return this.playerCombat.isSecurityNearBrawl(playerPos, this.named.patrolBouncer);
+  }
+
+  ejectBrawlToStreet(npcId?: string | null): { npcId: string; npcName: string } | null {
+    return this.playerCombat.ejectBrawlToStreet(
+      npcId,
+      this.npcs,
+      this.named.patrolBouncer,
+      this.spots
+    );
+  }
+
+  knockoutNPC(npcId: string): boolean {
+    return this.playerCombat.knockoutNPC(npcId, this.npcs, this.combatVfx);
+  }
+
+  cancelPlayerCombat(): void {
+    this.playerCombat.cancelPlayerCombat(
+      this.npcs,
+      this.named.patrolBouncer,
+      this.combatVfx
+    );
+  }
+
+  getActiveCombatOpponent(): {
+    npcId: string;
+    npcName: string;
+    stage: 'disagreement' | 'brawl' | 'ko-dazed';
+    distance: number;
+    isIndoor: boolean;
+  } | null {
+    return this.playerCombat.getActiveCombatOpponent(this.latestPlayerPos);
   }
 
   // ===========================================================================
@@ -606,7 +676,7 @@ export class NPCManager {
     }
 
     if (phase === 4) {
-      // 5. Main Floor -> Neon Arcade & Chill Lounge (routed cleanly around west stair underside!)
+      // 5. Main Floor -> Neon Arcade & Chill Lounge via unobstructed z = 2.70 corridor!
       const dancer = this.npcs.find(
         (n) =>
           n.role === 'dancer' &&
@@ -628,21 +698,19 @@ export class NPCManager {
         dancer.postPauseFloorY = DANCE_FLOOR_Y;
         dancer.postPauseAction = 'dancing';
         dancer.postPauseWaypoints = [
-          { x: -16.2, z: 4.2, floorY: FLOOR_Y },
-          { x: -14.0, z: 4.6, floorY: FLOOR_Y, doorId: 'arcade' },
-          { x: -12.4, z: 4.5, floorY: FLOOR_Y },
-          { x: -12.2, z: 3.1, floorY: FLOOR_Y },
+          { x: -16.2, z: 2.7, floorY: FLOOR_Y },
+          { x: -14.0, z: 2.7, floorY: FLOOR_Y, doorId: 'arcade' },
+          { x: -11.5, z: 2.7, floorY: FLOOR_Y },
           { x: -5.4, z: 2.5, floorY: FLOOR_Y },
           { x: returnX, z: returnZ, floorY: DANCE_FLOOR_Y },
         ];
         startNpcWalk(
           dancer,
           [
-            { x: -6.2, z: 3.1, floorY: FLOOR_Y },
-            { x: -12.2, z: 3.1, floorY: FLOOR_Y },
-            { x: -12.6, z: 4.6, floorY: FLOOR_Y },
-            { x: -14.0, z: 4.6, floorY: FLOOR_Y, doorId: 'arcade' },
-            { x: -16.4, z: 4.0, floorY: FLOOR_Y },
+            { x: -6.2, z: 2.7, floorY: FLOOR_Y },
+            { x: -11.5, z: 2.7, floorY: FLOOR_Y },
+            { x: -14.0, z: 2.7, floorY: FLOOR_Y, doorId: 'arcade' },
+            { x: -16.4, z: 2.7, floorY: FLOOR_Y },
             { x: -16.8, z: -2.2, floorY: FLOOR_Y },
           ],
           'errand-pause'
@@ -651,7 +719,7 @@ export class NPCManager {
       }
     }
 
-    // 6. Main Floor -> The Ruby Room Underground Vault (routed cleanly around east stair underside!)
+    // 6. Main Floor -> The Ruby Room Underground Vault via unobstructed z = 2.70 corridor!
     const dancer = this.npcs.find(
       (n) =>
         n.role === 'dancer' &&
@@ -673,21 +741,19 @@ export class NPCManager {
       dancer.postPauseFloorY = DANCE_FLOOR_Y;
       dancer.postPauseAction = 'dancing';
       dancer.postPauseWaypoints = [
-        { x: 16.2, z: 4.2, floorY: FLOOR_Y },
-        { x: 14.0, z: 4.6, floorY: FLOOR_Y, doorId: 'ruby' },
-        { x: 12.4, z: 4.5, floorY: FLOOR_Y },
-        { x: 12.2, z: 3.1, floorY: FLOOR_Y },
+        { x: 16.2, z: 2.7, floorY: FLOOR_Y },
+        { x: 14.0, z: 2.7, floorY: FLOOR_Y, doorId: 'ruby' },
+        { x: 11.5, z: 2.7, floorY: FLOOR_Y },
         { x: 5.4, z: 2.5, floorY: FLOOR_Y },
         { x: returnX, z: returnZ, floorY: DANCE_FLOOR_Y },
       ];
       startNpcWalk(
         dancer,
         [
-          { x: 6.2, z: 3.1, floorY: FLOOR_Y },
-          { x: 12.2, z: 3.1, floorY: FLOOR_Y },
-          { x: 12.6, z: 4.6, floorY: FLOOR_Y },
-          { x: 14.0, z: 4.6, floorY: FLOOR_Y, doorId: 'ruby' },
-          { x: 16.4, z: 3.8, floorY: FLOOR_Y },
+          { x: 6.2, z: 2.7, floorY: FLOOR_Y },
+          { x: 11.5, z: 2.7, floorY: FLOOR_Y },
+          { x: 14.0, z: 2.7, floorY: FLOOR_Y, doorId: 'ruby' },
+          { x: 16.4, z: 2.7, floorY: FLOOR_Y },
           { x: 19.6, z: 0.4, floorY: DANCE_FLOOR_Y },
         ],
         'errand-pause'
@@ -721,7 +787,7 @@ export class NPCManager {
         startNpcWalk(
           dancer,
           [
-            { x: -5.2, z: clamp(dancer.z, -4.5, 1.5), floorY: FLOOR_Y },
+            { x: -5.2, z: clamp(dancer.z, -4.6, 0.9), floorY: FLOOR_Y },
             { x: -6.2, z: barSpot.z, floorY: FLOOR_Y },
             { x: barSpot.x, z: barSpot.z, floorY: FLOOR_Y },
           ],
@@ -784,6 +850,8 @@ export class NPCManager {
 
     this.partnerDance.update(dt, this.npcs, playerPos, playerDancing);
     this.heartPool.update(dt, elapsed);
+    this.playerCombat.update(dt, this.npcs, playerPos, this.navigation);
+    this.combatVfx.update(dt, elapsed, this.npcs);
     this.brawlDirector.update(dt, this.npcs, this.named.patrolBouncer, this.spots);
     this.escortBouncer.update(dt);
 
@@ -887,7 +955,12 @@ export class NPCManager {
 
     for (let i = 0; i < this.npcs.length; i++) {
       const npc = this.npcs[i];
-      const isMoving = npc.action === 'walking' || npc.action === 'pedestrian-walk';
+      const isMoving =
+        npc.action === 'walking' ||
+        npc.action === 'pedestrian-walk' ||
+        npc.action === 'player-argue' ||
+        npc.action === 'player-brawl' ||
+        npc.action === 'ko-dazed';
 
       // Distance & closed-room LOD throttling for stationary NPC skeleton posing
       // (collision circles & transforms stay updated every frame!)
@@ -977,6 +1050,15 @@ export class NPCManager {
         case 'brawl-fight':
           stepBrawlFight(npc, this.poseCtx.elapsed);
           break;
+        case 'player-argue':
+          stepPlayerArgue(npc, this.poseCtx.elapsed, this.poseCtx.playerPos);
+          break;
+        case 'player-brawl':
+          stepPlayerBrawl(npc, this.poseCtx.elapsed, this.poseCtx.playerPos);
+          break;
+        case 'ko-dazed':
+          stepKoDazed(npc, this.poseCtx.elapsed);
+          break;
         case 'arcade-play':
           stepArcadePlay(npc, this.poseCtx.elapsed);
           break;
@@ -1031,7 +1113,11 @@ export class NPCManager {
     npc.rig.root.rotation.y = npc.yaw;
 
     const jointSpeed =
-      npc.action === 'bartender-shake' ? 20 : npc.action === 'dancing' ? 14 : 10;
+      npc.action === 'bartender-shake' || npc.action === 'player-brawl'
+        ? 18
+        : npc.action === 'dancing'
+          ? 14
+          : 10;
     applyDampedPose(npc.rig, dt, jointSpeed, scratchPose);
   }
 
@@ -1066,6 +1152,7 @@ export class NPCManager {
     }
     this.escortBouncer.dispose();
     this.heartPool.dispose();
+    this.combatVfx.dispose();
     this.contactShadows.dispose();
     this.group.removeFromParent();
     disposeAvatarCache();

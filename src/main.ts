@@ -27,6 +27,7 @@ import type {
   MilestoneId,
   NPCCollisionAudit,
   NightStats,
+  PlayerCombatState,
   PlayerLoadout,
   SfxId,
 } from './types';
@@ -49,15 +50,52 @@ interface ExtendedAudioEngine {
     restroomsDoorOpen?: number,
     intoxication?: number,
     arcadeDoorOpen?: number,
-    rubyDoorOpen?: number
+    rubyDoorOpen?: number,
+    koDazeLevel?: number
   ) => ReturnType<ClubAudioEngine['update']>;
   dispose?: () => void;
+}
+
+interface ProvokeResult {
+  id?: string;
+  npcId?: string;
+  name?: string;
+  npcName?: string;
+  stage: 'disagreement' | 'brawl';
+  line?: string;
+  message?: string;
+}
+
+interface PunchHitResult {
+  hit?: boolean;
+  id?: string;
+  npcId?: string;
+  name?: string;
+  npcName?: string;
+  damage?: number;
+  line?: string;
+}
+
+interface IncomingNpcSwing {
+  attackerId: string;
+  attackerName: string;
+  damage: number;
 }
 
 interface ExtendedNPCSystem {
   triggerBartenderServe: (isSkyBar?: boolean) => void;
   triggerBottleServiceReaction?: () => void;
   triggerRubyScratchReaction?: () => void;
+  provokeNearestNPC?: (playerPos: THREE.Vector3) => ProvokeResult | null;
+  landPlayerPunch?: (
+    playerPos: THREE.Vector3,
+    playerForward: THREE.Vector3
+  ) => PunchHitResult | null;
+  consumeIncomingNpcSwing?: () => IncomingNpcSwing | null;
+  alertIndoorSecurity?: (playerPos: THREE.Vector3) => void;
+  ejectBrawlToStreet?: (npcId?: string | null) => void;
+  knockoutNPC?: (npcId: string) => void;
+  cancelPlayerCombat?: () => void;
   dispose?: () => void;
 }
 
@@ -97,6 +135,11 @@ declare global {
       markMilestone: (id: MilestoneId) => void;
       getNightStats: () => NightStats;
       triggerBrawl: () => boolean;
+      provokeNearest: () => PlayerCombatState;
+      throwPunch: (allowImmediate?: boolean) => { swung: boolean; hit: boolean; combat: PlayerCombatState };
+      setBlocking: (blocking: boolean) => boolean;
+      getCombatState: () => PlayerCombatState;
+      shakeOffKo: () => void;
       setDrinks: (count: number) => IntoxicationState;
       setTimeSinceSip: (seconds: number) => void;
       simulateSobering: (seconds: number) => IntoxicationState;
@@ -118,6 +161,7 @@ declare global {
         paparazziOpen: boolean;
         mapOpen: boolean;
         arcadeOpen: boolean;
+        koModalOpen: boolean;
         gameEnded: boolean;
         shadesVisorActive: boolean;
         comfortMode: boolean;
@@ -128,6 +172,7 @@ declare global {
         heldDrink: HeldDrinkState | null;
         loadout: PlayerLoadout;
         intoxication: IntoxicationState;
+        combat: PlayerCombatState;
         soberingUp: boolean;
         lightingProgram: { id: LightingProgram; label: string };
         nightStats: NightStats;
@@ -171,7 +216,7 @@ const COSTUME_NAMES: Record<CostumeId, string> = {
 };
 
 function formatNightClock(minutesFromElevenPm: number): { label: string; phase: string } {
-  const clamped = Math.max(0, Math.min(270, Math.floor(minutesFromElevenPm))); // 11:00 PM -> 3:30 AM
+  const clamped = Math.max(0, Math.min(270, Math.floor(minutesFromElevenPm)));
   const totalMinutes = 23 * 60 + clamped;
   const hour24 = Math.floor(totalMinutes / 60) % 24;
   const min = totalMinutes % 60;
@@ -180,10 +225,10 @@ function formatNightClock(minutesFromElevenPm: number): { label: string; phase: 
   const label = `${hour12}:${String(min).padStart(2, '0')} ${ampm}`;
 
   let phase = 'DOORS';
-  if (clamped >= 210) phase = 'AFTER HOURS'; // 2:30 AM+
-  else if (clamped >= 150) phase = 'LATE NIGHT'; // 1:30 AM+
-  else if (clamped >= 90) phase = 'PEAK HOUR'; // 12:30 AM+
-  else if (clamped >= 30) phase = 'WARMING UP'; // 11:30 PM+
+  if (clamped >= 210) phase = 'AFTER HOURS';
+  else if (clamped >= 150) phase = 'LATE NIGHT';
+  else if (clamped >= 90) phase = 'PEAK HOUR';
+  else if (clamped >= 30) phase = 'WARMING UP';
   return { label, phase };
 }
 
@@ -262,7 +307,7 @@ function bootstrap(): void {
   const milestones = new Set<MilestoneId>();
   const visitedZones = new Set<AcousticZone>(['exterior']);
 
-  // Bouncer removal cinematic sequence & end-of-night state
+  // Bouncer removal cinematic sequence (10/10 drinks -> permanent Game Over)
   let removalActive = false;
   let removalTimer = 0;
   let removalTeleported = false;
@@ -270,6 +315,33 @@ function bootstrap(): void {
   let removalBlink = 0;
   let gameEnded = false;
   let lastKickoutSnapshot: PaparazziSnapshot | null = null;
+
+  // Zero-Gore Disagreement -> Brawl -> Indoor Security Eject / Outdoor KO State Machine
+  const combat: PlayerCombatState = {
+    active: false,
+    stage: 'none',
+    opponentId: null,
+    opponentName: null,
+    playerComposure: 100,
+    opponentComposure: 100,
+    indoorPunchesThrown: 0,
+    isBlocking: false,
+    koDazeLevel: 0,
+  };
+  let brawlEjectActive = false;
+  let brawlEjectTimer = 0;
+  let brawlEjectTeleported = false;
+  let brawlEjectTargetYaw = 0;
+  let brawlEjectBlink = 0;
+  let brawlEjectOpponentId: string | null = null;
+  let brawlLockoutTimer = 0;
+
+  let playerKoActive = false;
+  let playerKoTimer = 0;
+  let playerKoModalShown = false;
+  let playerKoBlink = 0;
+  let playerKoRecovering = false;
+  let opponentKoPaparazziTimer = -1;
 
   // Build procedural textures & all simulation modules
   const textures = createTextureLibrary(renderer);
@@ -305,6 +377,23 @@ function bootstrap(): void {
   let ui!: ClubUI;
   let player!: PlayerController;
 
+  const cloneCombatState = (): PlayerCombatState => ({
+    active: combat.active,
+    stage: combat.stage,
+    opponentId: combat.opponentId,
+    opponentName: combat.opponentName,
+    playerComposure: Number(combat.playerComposure.toFixed(1)),
+    opponentComposure: Number(combat.opponentComposure.toFixed(1)),
+    indoorPunchesThrown: combat.indoorPunchesThrown,
+    isBlocking: combat.isBlocking,
+    koDazeLevel: Number(combat.koDazeLevel.toFixed(3)),
+  });
+
+  const syncCombatUI = (): void => {
+    if (!ui) return;
+    ui.updateCombatHUD(combat, camera.position.z < 10.0);
+  };
+
   const getNightStats = (): NightStats => {
     const clock = formatNightClock(nightMinutes);
     return {
@@ -334,12 +423,14 @@ function bootstrap(): void {
       !ui.isEntered() ||
       ui.isAnyModalOpen() ||
       removalActive ||
+      brawlEjectActive ||
+      playerKoActive ||
       gameEnded;
     player.setEnabled(!blocked);
   };
 
   const setPauseState = (visible: boolean): void => {
-    if (!ui.isEntered() || gameEnded || removalActive) return;
+    if (!ui.isEntered() || gameEnded || removalActive || brawlEjectActive || playerKoActive) return;
     ui.setPauseVisible(visible);
     if (visible && document.pointerLockElement) {
       document.exitPointerLock?.();
@@ -348,7 +439,15 @@ function bootstrap(): void {
   };
 
   const toggleMapHelper = (): boolean => {
-    if (!ui.isEntered() || gameEnded || removalActive || ui.isPaparazziOpen() || ui.isArcadeOpen()) {
+    if (
+      !ui.isEntered() ||
+      gameEnded ||
+      removalActive ||
+      brawlEjectActive ||
+      playerKoActive ||
+      ui.isPaparazziOpen() ||
+      ui.isArcadeOpen()
+    ) {
       return false;
     }
     const next = !ui.isMapOpen();
@@ -447,7 +546,7 @@ function bootstrap(): void {
   };
 
   const toggleDanceHelper = (): boolean => {
-    if (removalActive || gameEnded) return false;
+    if (removalActive || brawlEjectActive || playerKoActive || gameEnded) return false;
     const currentlyDancing = player.getLoadout().isDancing;
     if (currentlyDancing) {
       player.setDancing(false);
@@ -486,7 +585,7 @@ function bootstrap(): void {
   };
 
   const openArcadeRhythmHelper = (cabinetName: string): void => {
-    if (removalActive || gameEnded) return;
+    if (removalActive || brawlEjectActive || playerKoActive || gameEnded) return;
     player.setEnabled(false);
     if (document.pointerLockElement) {
       document.exitPointerLock?.();
@@ -496,7 +595,7 @@ function bootstrap(): void {
   };
 
   const callCabEndingHelper = (): void => {
-    if (removalActive || gameEnded) return;
+    if (removalActive || brawlEjectActive || playerKoActive || gameEnded) return;
     gameEnded = true;
     audioExt.playSfx('cab');
     player.setControlLocked(true);
@@ -511,6 +610,217 @@ function bootstrap(): void {
     ui.showNightRecap(snapshot, player.getLoadout(), getNightStats());
   };
 
+  // ---------- WAVE 2: DISAGREEMENT -> BRAWL -> SECURITY EJECT / OUTDOOR KO ----------
+  const startBrawlSecurityRemovalSequence = (): void => {
+    if (brawlEjectActive || removalActive || gameEnded) return;
+    brawlEjectActive = true;
+    brawlEjectTimer = 0;
+    brawlEjectTeleported = false;
+    brawlEjectTargetYaw = player.yaw;
+    brawlEjectBlink = 0;
+    brawlEjectOpponentId = combat.opponentId;
+
+    combat.active = false;
+    combat.stage = 'security-eject';
+    combat.isBlocking = false;
+    player.setCombatActive(false);
+    syncCombatUI();
+
+    if (ui.isPaparazziOpen()) ui.hidePaparazziModal();
+    if (ui.isMapOpen()) ui.setMapOpen(false);
+    if (ui.isArcadeOpen()) ui.closeArcadeModal();
+    ui.setPauseVisible(false);
+
+    player.setControlLocked(true);
+    player.setEnabled(false);
+    ui.setInteractPrompt(null);
+
+    audioExt.playSfx('whistle');
+    audio.playBouncerEscortSfx();
+    npcs.startBouncerRemoval(camera.position, player.yaw);
+    ui.showToast(
+      'Bouncer: Enough brawling inside! Take it to the pavement!',
+      4800
+    );
+  };
+
+  const startPlayerKoSequence = (attackerName: string | null): void => {
+    if (playerKoActive || removalActive || gameEnded) return;
+    playerKoActive = true;
+    playerKoTimer = 0;
+    playerKoModalShown = false;
+    playerKoBlink = 0;
+    playerKoRecovering = false;
+
+    combat.active = false;
+    combat.stage = 'ko-player';
+    combat.playerComposure = 0;
+    combat.isBlocking = false;
+    combat.opponentName = attackerName ?? combat.opponentName;
+    combat.koDazeLevel = Math.max(combat.koDazeLevel, 0.45);
+    player.setCombatActive(false);
+    player.setControlLocked(true);
+    player.setEnabled(false);
+    player.clearHeldDrink();
+    player.setKoDazeState(combat.koDazeLevel, true);
+    ui.setLoadoutPills(player.getLoadout());
+    ui.setInteractPrompt(null);
+    syncCombatUI();
+
+    audioExt.playSfx('ko-bell');
+    ui.showToast(
+      'KNOCKED OUT! Seeing neon stars on the Velvet Pulse pavement...',
+      4800
+    );
+  };
+
+  const shakeOffKoHelper = (): void => {
+    ui.hideKoModal();
+    playerKoActive = false;
+    playerKoModalShown = false;
+    playerKoBlink = 0;
+    playerKoRecovering = true;
+
+    combat.active = false;
+    combat.stage = 'none';
+    combat.opponentId = null;
+    combat.opponentName = null;
+    combat.playerComposure = 100;
+    combat.opponentComposure = 100;
+    combat.indoorPunchesThrown = 0;
+    combat.isBlocking = false;
+    // Keep koDazeLevel high initially so it fades smoothly over ~8s as player shakes it off
+    combat.koDazeLevel = Math.max(combat.koDazeLevel, 0.85);
+
+    npcsExt.cancelPlayerCombat?.();
+    player.setKoDazeState(combat.koDazeLevel, false);
+    player.setControlLocked(false);
+    syncPlayerEnabledForModals();
+    syncCombatUI();
+    ui.showToast('You shake off the neon stars and get back on your feet...', 3600);
+  };
+
+  const provokeNearestHelper = (): PlayerCombatState => {
+    if (removalActive || brawlEjectActive || playerKoActive || gameEnded) {
+      return cloneCombatState();
+    }
+    const res = npcsExt.provokeNearestNPC?.(camera.position) ?? null;
+    if (!res) {
+      ui.showToast('No one close enough to argue with — step closer to a clubber!', 3200);
+      return cloneCombatState();
+    }
+    const oppId = res.npcId ?? res.id ?? null;
+    const oppName = res.npcName ?? res.name ?? 'Clubber';
+    const isNewOpponent = combat.opponentId !== oppId || !combat.active;
+
+    combat.active = true;
+    combat.stage = res.stage;
+    combat.opponentId = oppId;
+    combat.opponentName = oppName;
+    if (isNewOpponent) {
+      combat.playerComposure = 100;
+      combat.opponentComposure = 100;
+      combat.indoorPunchesThrown = 0;
+    }
+
+    audioExt.playSfx('argue');
+    player.setCombatActive(res.stage === 'brawl');
+    syncCombatUI();
+
+    const line = res.line ?? res.message ?? "Watch where you're going!";
+    ui.showToast(`${oppName}: ${line}`, 4200);
+    if (res.stage === 'disagreement') {
+      ui.showToast('Heated argument! Press [X] to escalate or [C] to throw a punch.', 3600);
+    } else {
+      ui.showToast('Brawl on! [C] Punch · Hold [SPACE] to Guard!', 3800);
+    }
+    return cloneCombatState();
+  };
+
+  const throwPunchHelper = (
+    allowImmediate = false
+  ): { swung: boolean; hit: boolean; combat: PlayerCombatState } => {
+    if (removalActive || brawlEjectActive || playerKoActive || gameEnded) {
+      return { swung: false, hit: false, combat: cloneCombatState() };
+    }
+    if (!player.triggerPunchSwing(allowImmediate)) {
+      return { swung: false, hit: false, combat: cloneCombatState() };
+    }
+
+    audioExt.playSfx('punch');
+    player.getForward(forwardVec);
+    const res = npcsExt.landPlayerPunch?.(camera.position, forwardVec) ?? null;
+    const connected = Boolean(res && (res.hit ?? true));
+
+    if (!connected || !res) {
+      return { swung: true, hit: false, combat: cloneCombatState() };
+    }
+
+    const oppId = res.npcId ?? res.id ?? combat.opponentId;
+    const oppName = res.npcName ?? res.name ?? combat.opponentName ?? 'Clubber';
+    const isNewOpp = combat.opponentId !== oppId || combat.stage === 'none' || combat.stage === 'ko-opponent';
+
+    combat.active = true;
+    combat.stage = 'brawl';
+    combat.opponentId = oppId;
+    combat.opponentName = oppName;
+    if (isNewOpp) {
+      combat.playerComposure = 100;
+      combat.opponentComposure = 100;
+    }
+
+    const dmg = res.damage ?? 26;
+    combat.opponentComposure = Math.max(0, combat.opponentComposure - dmg);
+    player.setCombatActive(true);
+    player.triggerImpactJolt(0.75);
+
+    const isIndoors = camera.position.z < 10.0;
+    if (isIndoors) {
+      combat.indoorPunchesThrown += 1;
+      syncCombatUI();
+      if (combat.indoorPunchesThrown === 1) {
+        audioExt.playSfx('whistle');
+        npcsExt.alertIndoorSecurity?.(camera.position);
+        ui.showToast(
+          "Security Whistle! No fighting inside — keep swinging and you're getting tossed out!",
+          4200
+        );
+      } else if (combat.indoorPunchesThrown === 2) {
+        npcsExt.alertIndoorSecurity?.(camera.position);
+        ui.showToast(
+          'Security is sprinting over! One more punch inside and you are out!',
+          3800
+        );
+      } else if (combat.indoorPunchesThrown >= 3) {
+        startBrawlSecurityRemovalSequence();
+      }
+      return { swung: true, hit: true, combat: cloneCombatState() };
+    }
+
+    // Outdoor street brawl continues cleanly until KO!
+    if (combat.opponentComposure <= 0) {
+      combat.stage = 'ko-opponent';
+      combat.active = false;
+      combat.isBlocking = false;
+      player.setCombatActive(false);
+      audioExt.playSfx('ko-bell');
+      if (oppId) {
+        npcsExt.knockoutNPC?.(oppId);
+      }
+      ui.showToast(`KNOCKOUT! ${oppName} is seeing neon stars on the pavement!`, 4800);
+      // Schedule paparazzi snap only if fighting right on the red carpet so sidewalk stars stay clear
+      if (
+        Math.abs(camera.position.x) < 3.5 &&
+        camera.position.z >= 10.5 &&
+        camera.position.z <= 14.0
+      ) {
+        opponentKoPaparazziTimer = 1.8;
+      }
+    }
+    syncCombatUI();
+    return { swung: true, hit: true, combat: cloneCombatState() };
+  };
+
   const resetForNewNight = (): void => {
     gameEnded = false;
     removalActive = false;
@@ -518,6 +828,31 @@ function bootstrap(): void {
     removalTeleported = false;
     removalBlink = 0;
     lastKickoutSnapshot = null;
+
+    brawlEjectActive = false;
+    brawlEjectTimer = 0;
+    brawlEjectTeleported = false;
+    brawlEjectBlink = 0;
+    brawlEjectOpponentId = null;
+    brawlLockoutTimer = 0;
+
+    playerKoActive = false;
+    playerKoTimer = 0;
+    playerKoModalShown = false;
+    playerKoBlink = 0;
+    playerKoRecovering = false;
+    opponentKoPaparazziTimer = -1;
+
+    combat.active = false;
+    combat.stage = 'none';
+    combat.opponentId = null;
+    combat.opponentName = null;
+    combat.playerComposure = 100;
+    combat.opponentComposure = 100;
+    combat.indoorPunchesThrown = 0;
+    combat.isBlocking = false;
+    combat.koDazeLevel = 0;
+
     hasEnteredClub = false;
     vipAccess = false;
     shadesVisorActive = false;
@@ -526,6 +861,10 @@ function bootstrap(): void {
     visitedZones.clear();
     visitedZones.add('exterior');
 
+    const extDoor = world.doors.find((d) => d.id === 'exterior');
+    if (extDoor) {
+      extDoor.locked = false;
+    }
     const vipDoor = world.doors.find((d) => d.id === 'vip');
     if (vipDoor) {
       vipDoor.locked = true;
@@ -533,12 +872,15 @@ function bootstrap(): void {
     }
     world.setCoatChecked(false);
     npcs.endBouncerRemoval();
+    npcsExt.cancelPlayerCombat?.();
     player.resetForNewNight();
 
+    ui.hideKoModal();
     ui.setShadesVisorActive(false);
     ui.setDancingIndicator(false);
     ui.setLoadoutPills(player.getLoadout());
     ui.setIntoxicationHUD(player.getIntoxication(), false);
+    syncCombatUI();
     const clock = formatNightClock(0);
     ui.updateNightClock(clock.label, clock.phase);
     syncNightStatsUI();
@@ -555,15 +897,17 @@ function bootstrap(): void {
     removalTargetYaw = player.yaw;
     removalBlink = 0;
 
-    if (ui.isPaparazziOpen()) {
-      ui.hidePaparazziModal();
-    }
-    if (ui.isMapOpen()) {
-      ui.setMapOpen(false);
-    }
-    if (ui.isArcadeOpen()) {
-      ui.closeArcadeModal();
-    }
+    combat.active = false;
+    combat.stage = 'none';
+    combat.isBlocking = false;
+    player.setCombatActive(false);
+    npcsExt.cancelPlayerCombat?.();
+    syncCombatUI();
+
+    if (ui.isPaparazziOpen()) ui.hidePaparazziModal();
+    if (ui.isMapOpen()) ui.setMapOpen(false);
+    if (ui.isArcadeOpen()) ui.closeArcadeModal();
+    if (ui.isKoModalOpen()) ui.hideKoModal();
     ui.setPauseVisible(false);
 
     player.setIsBeingRemoved(true);
@@ -697,7 +1041,7 @@ function bootstrap(): void {
     },
     onPointerLockChange: (locked) => {
       if (locked) {
-        if (gameEnded || removalActive || ui.isAnyModalOpen()) {
+        if (gameEnded || removalActive || brawlEjectActive || playerKoActive || ui.isAnyModalOpen()) {
           document.exitPointerLock?.();
           return;
         }
@@ -708,6 +1052,8 @@ function bootstrap(): void {
         ui.isEntered() &&
         !ui.isAnyModalOpen() &&
         !removalActive &&
+        !brawlEjectActive &&
+        !playerKoActive &&
         !gameEnded
       ) {
         setPauseState(true);
@@ -727,6 +1073,19 @@ function bootstrap(): void {
     },
     onDanceAutoStopped: () => {
       ui.setDancingIndicator(false);
+    },
+    onProvoke: () => {
+      provokeNearestHelper();
+    },
+    onThrowPunch: () => {
+      throwPunchHelper(false);
+    },
+    onBlockChange: (blocking) => {
+      combat.isBlocking = blocking;
+      syncCombatUI();
+    },
+    onHardBumpNpc: () => {
+      ui.showToast('Shoulder bump! Press [X] to start an argument.', 3200);
     },
   });
 
@@ -798,11 +1157,15 @@ function bootstrap(): void {
     },
     onArcadeHitSfx: () => audioExt.playSfx('arcade'),
     onPlayAgain: () => resetForNewNight(),
+    onShakeOffKo: () => shakeOffKoHelper(),
     onTouchMove: (x, y) => player.setTouchMove(x, y),
     onTouchLook: (dx, dy) => player.applyTouchLook(dx, dy),
     onTouchInteract: () => player.triggerFocusedInteract(),
     onTouchSip: () => player.sipDrink(),
     onTouchDance: () => toggleDanceHelper(),
+    onTouchPunch: () => {
+      throwPunchHelper(false);
+    },
     onTouchPause: () => setPauseState(!ui.isPauseVisible()),
     onDismissPaparazzi: (wasGameOver) => {
       if (wasGameOver) {
@@ -829,7 +1192,6 @@ function bootstrap(): void {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (!ui.isEntered() || e.repeat || gameEnded) return;
 
-    // Handle Arcade rhythm mini-game keys first
     if (ui.isArcadeOpen()) {
       if (e.code === 'Escape') {
         ui.closeArcadeModal();
@@ -840,12 +1202,19 @@ function bootstrap(): void {
       return;
     }
 
+    if (ui.isKoModalOpen()) {
+      if (e.code === 'Escape') {
+        shakeOffKoHelper();
+      }
+      return;
+    }
+
     if (e.code === 'Escape' && ui.isPaparazziOpen()) {
       ui.hidePaparazziModal();
       return;
     }
 
-    if (e.code === 'Tab' && !ui.isPaparazziOpen() && !removalActive) {
+    if (e.code === 'Tab' && !ui.isPaparazziOpen() && !removalActive && !brawlEjectActive && !playerKoActive) {
       e.preventDefault();
       toggleMapHelper();
       return;
@@ -856,9 +1225,10 @@ function bootstrap(): void {
       return;
     }
 
-    if (ui.isPaparazziOpen() || ui.isMapOpen() || removalActive) return;
+    if (ui.isPaparazziOpen() || ui.isMapOpen() || removalActive || brawlEjectActive || playerKoActive) {
+      return;
+    }
 
-    // Don't hijack letter keys while focused on sliders/inputs except Escape
     const tag = (e.target as HTMLElement | null)?.tagName;
     if ((tag === 'INPUT' || tag === 'TEXTAREA') && e.code !== 'Escape') {
       return;
@@ -900,6 +1270,7 @@ function bootstrap(): void {
   // Debug & Automation Hooks (gated behind DEV or ?debug=1)
   let currentFps = 60;
   let latestAudioState = audio.state;
+  const forwardVec = new THREE.Vector3();
 
   const teleportHelper = (x: number, y: number, z: number, yaw?: number, pitch?: number) => {
     player.teleport(x, y, z, yaw, pitch);
@@ -958,6 +1329,16 @@ function bootstrap(): void {
       markMilestone: markMilestoneHelper,
       getNightStats,
       triggerBrawl: () => npcs.triggerBrawl(),
+      provokeNearest: provokeNearestHelper,
+      throwPunch: (allowImmediate = false) => throwPunchHelper(allowImmediate),
+      setBlocking: (blocking: boolean) => {
+        const next = player.setForcedBlocking(blocking);
+        combat.isBlocking = next;
+        syncCombatUI();
+        return next;
+      },
+      getCombatState: cloneCombatState,
+      shakeOffKo: shakeOffKoHelper,
       setDrinks: (count: number) => player.setDrinksConsumed(count, false),
       setTimeSinceSip: (seconds: number) => player.setTimeSinceSip(seconds),
       simulateSobering: (seconds: number) => player.simulateSobering(seconds),
@@ -1008,6 +1389,7 @@ function bootstrap(): void {
         paparazziOpen: ui.isPaparazziOpen(),
         mapOpen: ui.isMapOpen(),
         arcadeOpen: ui.isArcadeOpen(),
+        koModalOpen: ui.isKoModalOpen(),
         gameEnded,
         shadesVisorActive,
         comfortMode: player.getComfortMode(),
@@ -1022,6 +1404,7 @@ function bootstrap(): void {
         heldDrink: player.getHeldDrink(),
         loadout: player.getLoadout(),
         intoxication: player.getIntoxication(),
+        combat: cloneCombatState(),
         soberingUp: player.isSoberingUp(),
         lightingProgram: club.getLightingProgram(),
         nightStats: getNightStats(),
@@ -1041,7 +1424,6 @@ function bootstrap(): void {
   }
 
   // Main Animation Loop (clamped dt <= 0.05s, frozen to 0 while paused!)
-  const forwardVec = new THREE.Vector3();
   const exteriorFogColor = new THREE.Color(0x060612);
   const interiorFogColor = new THREE.Color(0x0a0514);
   const backroomsFogColor = new THREE.Color(0x0c0812);
@@ -1059,17 +1441,21 @@ function bootstrap(): void {
     }
 
     const isPaused = ui.isPauseVisible() || ui.isMapOpen();
-    const isModalFreeze = isPaused || ui.isArcadeOpen() || ui.isPaparazziOpen() || gameEnded;
+    const isModalFreeze =
+      isPaused ||
+      ui.isArcadeOpen() ||
+      ui.isPaparazziOpen() ||
+      ui.isKoModalOpen() ||
+      gameEnded;
     const simDt = isModalFreeze ? 0 : frameDt;
 
     elapsed += simDt;
 
     // Advance Night Progression Clock (11:00 PM -> 3:30 AM) while actively playing
-    if (ui.isEntered() && simDt > 0 && !removalActive) {
+    if (ui.isEntered() && simDt > 0 && !removalActive && !brawlEjectActive && !playerKoActive) {
       nightMinutes = Math.min(270, nightMinutes + simDt * 0.36);
       const clock = formatNightClock(nightMinutes);
       ui.updateNightClock(clock.label, clock.phase);
-      // Subtle atmospheric mood shift across the night (peak hour slightly brighter, after-hours deeper)
       const peakWeight = 1 - Math.abs(nightMinutes - 135) / 135;
       renderer.toneMappingExposure = 1.15 + peakWeight * 0.07;
     }
@@ -1084,17 +1470,34 @@ function bootstrap(): void {
       camera.lookAt(0, 2.35, 10.0);
     }
 
-    // Advance Bouncer Removal Sequence if active
+    // Exterior club re-entry lockout countdown after indoor brawl ejection
+    if (brawlLockoutTimer > 0 && simDt > 0) {
+      brawlLockoutTimer = Math.max(0, brawlLockoutTimer - simDt);
+      if (brawlLockoutTimer === 0) {
+        const extDoor = world.doors.find((d) => d.id === 'exterior');
+        if (extDoor) extDoor.locked = false;
+        ui.showToast("Bouncer: Alright, you've cooled off — Velvet Pulse doors are open again.", 3800);
+      }
+    }
+
+    // Delayed red-carpet paparazzi snap after Opponent KO
+    if (opponentKoPaparazziTimer > 0 && simDt > 0) {
+      opponentKoPaparazziTimer -= simDt;
+      if (opponentKoPaparazziTimer <= 0 && !ui.isAnyModalOpen()) {
+        opponentKoPaparazziTimer = -1;
+        triggerPaparazziSequence('STREET KNOCKOUT OUTSIDE VELVET PULSE!', false);
+      }
+    }
+
+    // Advance 10/10 Drink Bouncer Removal Sequence
     if (removalActive && simDt > 0) {
       removalTimer += simDt;
       if (!removalTeleported) {
         player.steerLookToward(removalTargetYaw, 0.04, simDt);
-
         if (removalTimer > 1.0) {
           const closeT = THREE.MathUtils.clamp((removalTimer - 1.0) / 1.35, 0, 1);
           removalBlink = closeT * closeT * (3 - 2 * closeT);
         }
-
         if (removalTimer >= 2.35) {
           removalTeleported = true;
           removalBlink = 1.0;
@@ -1107,14 +1510,13 @@ function bootstrap(): void {
       } else {
         const openT = THREE.MathUtils.clamp((removalTimer - 2.35) / 1.5, 0, 1);
         removalBlink = 1 - openT * openT * (3 - 2 * openT);
-
         if (removalTimer >= 3.85) {
           removalActive = false;
           removalBlink = 0;
           player.setControlLocked(true);
           player.setEnabled(false);
           ui.showToast(
-            "Security escorted you out to the curb — your night at Velvet Pulse is over!",
+            'Security escorted you out to the curb — your night at Velvet Pulse is over!',
             5200
           );
           triggerPaparazziSequence('ESCORTED OUT OF VELVET PULSE AFTER 10 DRINKS!', true);
@@ -1122,10 +1524,165 @@ function bootstrap(): void {
       }
     }
 
+    // Advance Indoor Brawl Security Ejection Sequence (non-fatal: leaves player free on street!)
+    if (brawlEjectActive && simDt > 0) {
+      brawlEjectTimer += simDt;
+      if (!brawlEjectTeleported) {
+        player.steerLookToward(brawlEjectTargetYaw, 0.03, simDt);
+        if (brawlEjectTimer > 0.7) {
+          const closeT = THREE.MathUtils.clamp((brawlEjectTimer - 0.7) / 1.05, 0, 1);
+          brawlEjectBlink = closeT * closeT * (3 - 2 * closeT);
+        }
+        if (brawlEjectTimer >= 1.75) {
+          brawlEjectTeleported = true;
+          brawlEjectBlink = 1.0;
+          const extDoor = world.doors.find((d) => d.id === 'exterior');
+          if (extDoor) {
+            extDoor.setOpen(false);
+            extDoor.locked = true;
+          }
+          brawlLockoutTimer = 20.0;
+          hasEnteredClub = false;
+          player.teleport(0, 1.68, 14.8, 0, 0.02);
+          npcs.endBouncerRemoval();
+          npcsExt.ejectBrawlToStreet?.(brawlEjectOpponentId);
+          lastAutoPaparazziTime = elapsed;
+        }
+      } else {
+        const openT = THREE.MathUtils.clamp((brawlEjectTimer - 1.75) / 1.05, 0, 1);
+        brawlEjectBlink = 1 - openT * openT * (3 - 2 * openT);
+        if (brawlEjectTimer >= 2.8) {
+          brawlEjectActive = false;
+          brawlEjectBlink = 0;
+          combat.indoorPunchesThrown = 0;
+          combat.stage = 'none';
+          combat.active = false;
+          combat.opponentId = null;
+          combat.opponentName = null;
+          player.setControlLocked(false);
+          syncCombatUI();
+          ui.showToast(
+            'Tossed onto the sidewalk! Club doors locked for 20s — settle it on the street if you dare.',
+            4800
+          );
+          triggerPaparazziSequence('THROWN OUT BY SECURITY FOR BRAWLING!', false);
+        }
+      }
+    }
+
+    // Advance Outdoor Player KO Sequence (severe-inebriation-style dizzy slump -> KO Recap Modal)
+    if (playerKoActive && simDt > 0) {
+      playerKoTimer += simDt;
+      combat.koDazeLevel = THREE.MathUtils.clamp(0.45 + playerKoTimer * 0.55, 0, 1);
+      player.setKoDazeState(combat.koDazeLevel, true);
+
+      // Heavy fluttering eyelids during the 3.8s sidewalk KO slump
+      const flutter = 0.5 + 0.5 * Math.sin(playerKoTimer * 3.1);
+      playerKoBlink = THREE.MathUtils.clamp(
+        0.25 + (playerKoTimer / 3.8) * 0.55 + flutter * 0.16,
+        0,
+        0.92
+      );
+
+      if (playerKoTimer >= 3.8 && !playerKoModalShown) {
+        playerKoModalShown = true;
+        combat.koDazeLevel = 1.0;
+        playerKoBlink = 0.28;
+        if (document.pointerLockElement) {
+          document.exitPointerLock?.();
+        }
+        const snapshot = getPaparazziStudio().capture(
+          player.getLoadout(),
+          'OUT COLD ON THE VELVET PULSE PAVEMENT!'
+        );
+        ui.showKoModal(snapshot, combat.opponentName);
+      }
+    } else if (playerKoRecovering && simDt > 0) {
+      // Smoothly fade KO daze from 1 -> 0 over 8s after clicking "Shake It Off"
+      combat.koDazeLevel = Math.max(0, combat.koDazeLevel - simDt / 8.0);
+      player.setKoDazeState(combat.koDazeLevel, false);
+      if (combat.koDazeLevel <= 0.001) {
+        combat.koDazeLevel = 0;
+        playerKoRecovering = false;
+      }
+    } else if (!playerKoActive && combat.koDazeLevel > 0 && simDt > 0) {
+      // Decay momentary hit-stagger daze smoothly while still standing
+      combat.koDazeLevel = Math.max(0, combat.koDazeLevel - simDt * 0.45);
+      player.setKoDazeState(combat.koDazeLevel, false);
+    }
+
+    // Active combat loop: process incoming NPC swings, indoor bouncer arrival, and peaceful cool-off
+    if (
+      ui.isEntered() &&
+      simDt > 0 &&
+      combat.active &&
+      !removalActive &&
+      !brawlEjectActive &&
+      !playerKoActive
+    ) {
+      // Check peaceful disagreement cool-off if player walks > 6.5m away from opponent
+      if (combat.stage === 'disagreement' && combat.opponentId) {
+        const circles = npcs.getCollisionCircles();
+        const opp = circles.find((c) => c.id === combat.opponentId);
+        if (opp) {
+          const dist = Math.hypot(camera.position.x - opp.x, camera.position.z - opp.z);
+          if (dist > 6.5) {
+            combat.active = false;
+            combat.stage = 'none';
+            combat.opponentId = null;
+            combat.opponentName = null;
+            player.setCombatActive(false);
+            npcsExt.cancelPlayerCombat?.();
+            syncCombatUI();
+            ui.showToast('You walked away — the argument cooled off.', 3200);
+          }
+        }
+      }
+
+      // Check indoor bouncer arrival after >= 2 indoor punches
+      if (combat.stage === 'brawl' && combat.indoorPunchesThrown >= 2 && camera.position.z < 10.0) {
+        const circles = npcs.getCollisionCircles();
+        const patrol = circles.find((c) => c.id.includes('patrol') && c.active);
+        if (patrol) {
+          const dist = Math.hypot(camera.position.x - patrol.x, camera.position.z - patrol.z);
+          if (dist < 2.25 && Math.abs(player.getFootElevation() - patrol.y) < 1.2) {
+            startBrawlSecurityRemovalSequence();
+          }
+        }
+      }
+
+      // Consume incoming telegraphed NPC swings
+      const swing = npcsExt.consumeIncomingNpcSwing?.() ?? null;
+      if (swing && combat.active && combat.stage === 'brawl') {
+        const blocked = combat.isBlocking;
+        const dmg = blocked ? Math.round(swing.damage * 0.3) : swing.damage;
+        combat.playerComposure = Math.max(0, combat.playerComposure - dmg);
+        if (blocked) {
+          audioExt.playSfx('block');
+          player.triggerImpactJolt(0.32);
+          ui.showToast(`Blocked ${swing.attackerName}'s punch! (-${dmg} composure)`, 2400);
+        } else {
+          audioExt.playSfx('hit-stagger');
+          player.triggerImpactJolt(1.0);
+          combat.koDazeLevel = Math.max(combat.koDazeLevel, 0.28);
+          player.setKoDazeState(combat.koDazeLevel, false);
+        }
+        syncCombatUI();
+
+        if (combat.playerComposure <= 0) {
+          if (camera.position.z < 10.0) {
+            startBrawlSecurityRemovalSequence();
+          } else {
+            startPlayerKoSequence(swing.attackerName);
+          }
+        }
+      }
+    }
+
     const intoxState = player.getIntoxication();
     player.getForward(forwardVec);
 
-    // Update spatial club audio & beat analyzer (including Arcade & Ruby doors!)
+    // Update spatial club audio & beat analyzer (including Arcade/Ruby doors + KO concussed muffle!)
     const extOpen = world.getDoorOpenness('exterior');
     const vestOpen = world.getDoorOpenness('vestibule');
     const backstageOpen = world.getDoorOpenness('backstage');
@@ -1143,7 +1700,8 @@ function bootstrap(): void {
       restroomsOpen,
       intoxState.level,
       arcadeOpen,
-      rubyOpen
+      rubyOpen,
+      combat.koDazeLevel
     );
 
     if (ui.isArcadeOpen()) {
@@ -1159,7 +1717,7 @@ function bootstrap(): void {
       }
     }
 
-    // Update player movement, collisions, interactables, drink & glowstick (frozen when paused)
+    // Update player movement, collisions, interactables, drink, glowstick & combat arms
     if (ui.isEntered()) {
       player.update(
         simDt,
@@ -1172,7 +1730,7 @@ function bootstrap(): void {
 
       const focused = player.getFocusedInteractable();
       const label =
-        !ui.isAnyModalOpen() && !removalActive && !gameEnded && focused
+        !ui.isAnyModalOpen() && !removalActive && !brawlEjectActive && !playerKoActive && !gameEnded && focused
           ? focused.getLabel
             ? focused.getLabel()
             : focused.label
@@ -1186,6 +1744,8 @@ function bootstrap(): void {
       if (
         hasEnteredClub &&
         !removalActive &&
+        !brawlEjectActive &&
+        !playerKoActive &&
         !gameEnded &&
         !isModalFreeze &&
         camera.position.z > 11.6 &&
@@ -1233,7 +1793,6 @@ function bootstrap(): void {
         ui.showToast(brawlEvent.message, 4600);
       }
 
-      // Smooth atmospheric fog adaptation across all club zones
       const zone = latestAudioState.acousticZone;
       const targetFogDensity =
         zone === 'interior'
@@ -1255,10 +1814,12 @@ function bootstrap(): void {
       fog.color.lerp(targetFogColor, 1 - Math.exp(-3.5 * simDt));
     }
 
-    // Periodic heavy woozy eyelid blink dips at sloshed/blackout (suppressed in Comfort Mode)
-    let blink = removalBlink;
+    // Periodic heavy woozy eyelid blink dips at sloshed/blackout or KO/removal curtains
+    let blink = Math.max(removalBlink, brawlEjectBlink, playerKoBlink);
     if (
       !removalActive &&
+      !brawlEjectActive &&
+      !playerKoActive &&
       !gameEnded &&
       !ui.isAnyModalOpen() &&
       !player.getComfortMode() &&
@@ -1279,15 +1840,20 @@ function bootstrap(): void {
       latestAudioState.bass,
       blink,
       player.getComfortMode(),
-      visorStrength
+      visorStrength,
+      combat.koDazeLevel
     );
 
     // Update live HUD
     ui.updateAudioHUD(latestAudioState);
 
-    // Render: use EffectComposer whenever bloom, intoxication shader, blink, or shades visor is active
+    // Render: use EffectComposer whenever bloom, intoxication, blink, visor, or KO daze is active
     const needsPost =
-      highQuality || intoxState.level >= 0.005 || blink >= 0.005 || visorStrength >= 0.005;
+      highQuality ||
+      intoxState.level >= 0.005 ||
+      blink >= 0.005 ||
+      visorStrength >= 0.005 ||
+      combat.koDazeLevel >= 0.005;
     bloomPass.enabled = highQuality;
     if (needsPost) {
       composer.render();

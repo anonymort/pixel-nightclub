@@ -12,11 +12,11 @@ import {
 } from './types';
 import type { MezzanineSpot } from './spots';
 
-// 2m x 2m spatial grid covering [-24..24] x [-18..30] (24 x 24 = 576 cells)
-const GRID_MIN_X = -24;
+// 2m x 2m spatial grid covering [-26..26] x [-18..30] (26 x 24 = 624 cells)
+const GRID_MIN_X = -26;
 const GRID_MIN_Z = -18;
 const CELL_SIZE = 2.0;
-const GRID_COLS = 24;
+const GRID_COLS = 26;
 const GRID_ROWS = 24;
 const GRID_CELLS = GRID_COLS * GRID_ROWS;
 
@@ -107,7 +107,7 @@ export class NPCSpatialNavigation {
    * obstacle resolution always runs!
    */
   isOnMezzStairRamp(n: NPCEntity): boolean {
-    if (n.z < 3.6 || n.z > 6.0) return false;
+    if (n.z < 4.05 || n.z > 5.95) return false;
     const ax = Math.abs(n.x);
     if (ax < 5.0 || ax > 11.4) return false;
     if (n.floorY > 0.25 || n.targetFloorY > 0.25) return true;
@@ -521,8 +521,8 @@ export class NPCSpatialNavigation {
     }
     npc.targetFloorY = wp.floorY;
 
-    // Continuous elevation interpolation while climbing/descending Level 2 Grand Stairs
-    if (npc.z >= 3.6 && npc.z <= 6.0 && Math.abs(npc.x) >= 5.15 && Math.abs(npc.x) <= 11.25) {
+    // Continuous elevation interpolation while climbing/descending Level 2 Grand Stairs (z = 4.10..5.82)
+    if (npc.z >= 4.05 && npc.z <= 5.95 && Math.abs(npc.x) >= 5.15 && Math.abs(npc.x) <= 11.25) {
       if (wp.floorY > 1.5 || npc.floorY > 0.25) {
         const stairT = clamp((Math.abs(npc.x) - 5.2) / 6.0, 0, 1);
         const stairY = stairT * MEZZ_Y;
@@ -565,20 +565,20 @@ export function buildClimbToMezzWaypoints(fromX: number, spot: MezzanineSpot): W
   const useWest = spot.stairSide === 'west' || (spot.stairSide !== 'east' && fromX < 0);
   if (useWest) {
     return [
-      { x: -4.4, z: 4.8, floorY: FLOOR_Y },
-      { x: -5.2, z: 4.8, floorY: FLOOR_Y },
-      { x: -11.2, z: 4.8, floorY: MEZZ_Y },
-      { x: -12.2, z: 4.8, floorY: MEZZ_Y },
+      { x: -4.4, z: 4.96, floorY: FLOOR_Y },
+      { x: -5.2, z: 4.96, floorY: FLOOR_Y },
+      { x: -11.2, z: 4.96, floorY: MEZZ_Y },
+      { x: -12.2, z: 4.96, floorY: MEZZ_Y },
       { x: -12.2, z: 2.65, floorY: MEZZ_Y },
       ...(spot.z < 1.8 ? [{ x: -10.3, z: 2.55, floorY: MEZZ_Y }] : []),
       { x: spot.x, z: spot.z, floorY: MEZZ_Y },
     ];
   }
   return [
-    { x: 4.4, z: 4.8, floorY: FLOOR_Y },
-    { x: 5.2, z: 4.8, floorY: FLOOR_Y },
-    { x: 11.2, z: 4.8, floorY: MEZZ_Y },
-    { x: 12.2, z: 4.8, floorY: MEZZ_Y },
+    { x: 4.4, z: 4.96, floorY: FLOOR_Y },
+    { x: 5.2, z: 4.96, floorY: FLOOR_Y },
+    { x: 11.2, z: 4.96, floorY: MEZZ_Y },
+    { x: 12.2, z: 4.96, floorY: MEZZ_Y },
     { x: 12.2, z: 2.65, floorY: MEZZ_Y },
     ...(spot.z < 1.8 ? [{ x: 10.2, z: 2.55, floorY: MEZZ_Y }] : []),
     { x: spot.x, z: spot.z, floorY: MEZZ_Y },
@@ -595,9 +595,9 @@ export function buildDescendFromMezzWaypoints(
     return [
       ...(spot.z < 1.8 ? [{ x: -10.3, z: 2.55, floorY: MEZZ_Y }] : []),
       { x: -12.2, z: 2.65, floorY: MEZZ_Y },
-      { x: -12.2, z: 4.8, floorY: MEZZ_Y },
-      { x: -11.2, z: 4.8, floorY: MEZZ_Y },
-      { x: -5.2, z: 4.8, floorY: FLOOR_Y },
+      { x: -12.2, z: 4.96, floorY: MEZZ_Y },
+      { x: -11.2, z: 4.96, floorY: MEZZ_Y },
+      { x: -5.2, z: 4.96, floorY: FLOOR_Y },
       { x: -4.2, z: 3.4, floorY: FLOOR_Y },
       { x: destX, z: destZ, floorY: destFloorY },
     ];
@@ -605,9 +605,9 @@ export function buildDescendFromMezzWaypoints(
   return [
     ...(spot.z < 1.8 ? [{ x: 10.2, z: 2.55, floorY: MEZZ_Y }] : []),
     { x: 12.2, z: 2.65, floorY: MEZZ_Y },
-    { x: 12.2, z: 4.8, floorY: MEZZ_Y },
-    { x: 11.2, z: 4.8, floorY: MEZZ_Y },
-    { x: 5.2, z: 4.8, floorY: FLOOR_Y },
+    { x: 12.2, z: 4.96, floorY: MEZZ_Y },
+    { x: 11.2, z: 4.96, floorY: MEZZ_Y },
+    { x: 5.2, z: 4.96, floorY: FLOOR_Y },
     { x: 4.2, z: 3.4, floorY: FLOOR_Y },
     { x: destX, z: destZ, floorY: destFloorY },
   ];

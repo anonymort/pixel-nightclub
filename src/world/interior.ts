@@ -374,7 +374,7 @@ export function buildInterior(
   northWall.position.set(0, 3.4, -16.15);
   group.add(northWall);
 
-  // West wall (x = -14) split cleanly around BOTH Restrooms (z = -11.4..-9.6) & Arcade Lounge (z = +3.85..+5.35)
+  // West wall (x = -14) split cleanly around BOTH Restrooms (z = -11.4..-9.6) & Arcade Lounge (z = +1.85..+3.55)
   const westWallNorth = new THREE.Mesh(new THREE.BoxGeometry(0.36, 6.8, 4.9), darkWallMat);
   westWallNorth.position.set(-14.15, 3.4, -13.85);
   group.add(westWallNorth);
@@ -383,19 +383,19 @@ export function buildInterior(
   westDoorHeaderRR.position.set(-14.15, 4.7, -10.5);
   group.add(westDoorHeaderRR);
 
-  const westWallMid = new THREE.Mesh(new THREE.BoxGeometry(0.36, 6.8, 13.45), darkWallMat);
-  westWallMid.position.set(-14.15, 3.4, -2.875);
+  const westWallMid = new THREE.Mesh(new THREE.BoxGeometry(0.36, 6.8, 11.45), darkWallMat);
+  westWallMid.position.set(-14.15, 3.4, -3.875);
   group.add(westWallMid);
 
-  const westDoorHeaderArcade = new THREE.Mesh(new THREE.BoxGeometry(0.36, 4.2, 1.5), darkWallMat);
-  westDoorHeaderArcade.position.set(-14.15, 4.7, 4.6);
+  const westDoorHeaderArcade = new THREE.Mesh(new THREE.BoxGeometry(0.36, 4.2, 1.7), darkWallMat);
+  westDoorHeaderArcade.position.set(-14.15, 4.7, 2.7);
   group.add(westDoorHeaderArcade);
 
-  const westWallSouthCorner = new THREE.Mesh(new THREE.BoxGeometry(0.36, 6.8, 0.95), darkWallMat);
-  westWallSouthCorner.position.set(-14.15, 3.4, 5.825);
+  const westWallSouthCorner = new THREE.Mesh(new THREE.BoxGeometry(0.36, 6.8, 2.75), darkWallMat);
+  westWallSouthCorner.position.set(-14.15, 3.4, 4.925);
   group.add(westWallSouthCorner);
 
-  // East wall (x = +14) split cleanly around BOTH Backstage (z = -11.4..-9.6) & Ruby Room (z = +3.85..+5.35)
+  // East wall (x = +14) split cleanly around BOTH Backstage (z = -11.4..-9.6) & Ruby Room (z = +1.85..+3.55)
   const eastWallNorth = new THREE.Mesh(new THREE.BoxGeometry(0.36, 6.8, 4.9), darkWallMat);
   eastWallNorth.position.set(14.15, 3.4, -13.85);
   group.add(eastWallNorth);
@@ -404,16 +404,16 @@ export function buildInterior(
   eastDoorHeaderBack.position.set(14.15, 4.7, -10.5);
   group.add(eastDoorHeaderBack);
 
-  const eastWallMid = new THREE.Mesh(new THREE.BoxGeometry(0.36, 6.8, 13.45), darkWallMat);
-  eastWallMid.position.set(14.15, 3.4, -2.875);
+  const eastWallMid = new THREE.Mesh(new THREE.BoxGeometry(0.36, 6.8, 11.45), darkWallMat);
+  eastWallMid.position.set(14.15, 3.4, -3.875);
   group.add(eastWallMid);
 
-  const eastDoorHeaderRuby = new THREE.Mesh(new THREE.BoxGeometry(0.36, 4.2, 1.5), darkWallMat);
-  eastDoorHeaderRuby.position.set(14.15, 4.7, 4.6);
+  const eastDoorHeaderRuby = new THREE.Mesh(new THREE.BoxGeometry(0.36, 4.2, 1.7), darkWallMat);
+  eastDoorHeaderRuby.position.set(14.15, 4.7, 2.7);
   group.add(eastDoorHeaderRuby);
 
-  const eastWallSouthCorner = new THREE.Mesh(new THREE.BoxGeometry(0.36, 6.8, 0.95), darkWallMat);
-  eastWallSouthCorner.position.set(14.15, 3.4, 5.825);
+  const eastWallSouthCorner = new THREE.Mesh(new THREE.BoxGeometry(0.36, 6.8, 2.75), darkWallMat);
+  eastWallSouthCorner.position.set(14.15, 3.4, 4.925);
   group.add(eastWallSouthCorner);
 
   // South wall separating main hall from vestibule (z = 6, clean cutout x = -1.2..+1.2, y = 0..2.6)
@@ -433,13 +433,13 @@ export function buildInterior(
   colliders.push(
     { id: 'club-north', minX: -14.5, maxX: 14.5, minZ: -16.4, maxZ: -15.88, maxY: 6.8, active: true },
     { id: 'club-west-north', minX: -14.38, maxX: -13.88, minZ: -16.4, maxZ: -11.4, maxY: 6.8, active: true },
-    { id: 'club-west-mid', minX: -14.38, maxX: -13.88, minZ: -9.6, maxZ: 3.85, maxY: 6.8, active: true },
-    { id: 'club-west-south', minX: -14.38, maxX: -13.88, minZ: 5.35, maxZ: 6.3, maxY: 6.8, active: true },
-    { id: 'club-west-arcade-upper', minX: -14.38, maxX: -13.88, minZ: 3.85, maxZ: 5.35, minY: 2.8, maxY: 6.8, active: true },
+    { id: 'club-west-mid', minX: -14.38, maxX: -13.88, minZ: -9.6, maxZ: 1.85, maxY: 6.8, active: true },
+    { id: 'club-west-south', minX: -14.38, maxX: -13.88, minZ: 3.55, maxZ: 6.3, maxY: 6.8, active: true },
+    { id: 'club-west-arcade-upper', minX: -14.38, maxX: -13.88, minZ: 1.85, maxZ: 3.55, minY: 2.8, maxY: 6.8, active: true },
     { id: 'club-east-north', minX: 13.88, maxX: 14.38, minZ: -16.4, maxZ: -11.4, maxY: 6.8, active: true },
-    { id: 'club-east-mid', minX: 13.88, maxX: 14.38, minZ: -9.6, maxZ: 3.85, maxY: 6.8, active: true },
-    { id: 'club-east-south', minX: 13.88, maxX: 14.38, minZ: 5.35, maxZ: 6.3, maxY: 6.8, active: true },
-    { id: 'club-east-ruby-upper', minX: 13.88, maxX: 14.38, minZ: 3.85, maxZ: 5.35, minY: 2.8, maxY: 6.8, active: true },
+    { id: 'club-east-mid', minX: 13.88, maxX: 14.38, minZ: -9.6, maxZ: 1.85, maxY: 6.8, active: true },
+    { id: 'club-east-south', minX: 13.88, maxX: 14.38, minZ: 3.55, maxZ: 6.3, maxY: 6.8, active: true },
+    { id: 'club-east-ruby-upper', minX: 13.88, maxX: 14.38, minZ: 1.85, maxZ: 3.55, minY: 2.8, maxY: 6.8, active: true },
     { id: 'club-south-left', minX: -14.4, maxX: -1.2, minZ: 5.76, maxZ: 6.24, maxY: 6.8, active: true },
     { id: 'club-south-right', minX: 1.2, maxX: 14.4, minZ: 5.76, maxZ: 6.24, maxY: 6.8, active: true },
     // Seal Level 2 Sky Lounge above door-vestibule so balcony walkers behind the DMX console cannot drop through
@@ -508,13 +508,13 @@ export function buildInterior(
     group.add(slatInst);
   }
 
-  // Structural Industrial Columns along x = ±7.2 at z = -8.5 and z = +1.95
-  // (Supports the Mezzanine front beam cleanly and leaves West/East Grand Stair entries 100% open!)
+  // Structural Industrial Columns: north pair at [±7.2, -8.5], south pair at [±8.4, 1.25]
+  // Keeps the entire east-west z = 1.25..4.05 corridor to Arcade & Ruby Room 100% column-free!
   const colPositions: Array<[number, number]> = [
     [-7.2, -8.5],
     [7.2, -8.5],
-    [-7.2, 1.95],
-    [7.2, 1.95],
+    [-8.4, 1.25],
+    [8.4, 1.25],
   ];
   for (const [cx, cz] of colPositions) {
     const col = new THREE.Mesh(new THREE.BoxGeometry(0.56, 6.5, 0.56), darkMetalMat);
@@ -628,22 +628,20 @@ export function buildInterior(
   };
 
   // "VIP LOUNGE" (east wing, facing -X toward dance floor — sits cleanly beneath y = 3.04 Mezzanine!)
-  addIlluminatedSign('VIP LOUNGE', '#ffcc4d', 7.45, 2.72, 0.5, -Math.PI / 2, 2.25, 0.52);
+  addIlluminatedSign('VIP LOUNGE', '#ffcc4d', 7.45, 2.72, -1.6, -Math.PI / 2, 2.25, 0.52);
   // "BAR" (west wing, facing +X toward dance floor — sits cleanly beneath y = 3.04 Mezzanine!)
-  addIlluminatedSign('BAR', '#00f0ff', -7.65, 2.72, -0.8, Math.PI / 2, 1.85, 0.52);
+  addIlluminatedSign('BAR', '#00f0ff', -7.65, 2.72, -2.2, Math.PI / 2, 1.85, 0.52);
   // "RESTROOMS" (west wall x = -13.9, z = -10.5 — sits cleanly above openable y = 2.6 doorway)
   addIlluminatedSign('RESTROOMS', '#00e5ff', -13.86, 2.95, -10.5, Math.PI / 2, 1.85, 0.46);
   // "BACKSTAGE" (east wall x = +13.9, z = -10.5 — sits cleanly above openable y = 2.6 doorway)
   addIlluminatedSign('BACKSTAGE', '#ff3b9b', 13.86, 2.95, -10.5, -Math.PI / 2, 1.85, 0.46);
-  // "ARCADE & LOUNGE" (south-west doorway x = -13.86, z = 4.6, tucked cleanly under y = 3.04 Mezzanine)
-  addIlluminatedSign('ARCADE & LOUNGE', '#00f0ff', -13.86, 2.78, 4.6, Math.PI / 2, 1.72, 0.36);
-  // "THE RUBY ROOM" (south-east doorway x = +13.86, z = 4.6, tucked cleanly under y = 3.04 Mezzanine)
-  addIlluminatedSign('THE RUBY ROOM', '#ff3456', 13.86, 2.78, 4.6, -Math.PI / 2, 1.72, 0.36);
+  // Bright overhead doorway signs at z = 2.70 facing the Main Hall (unmistakable wide-open corridor!)
+  addIlluminatedSign('NEON ARCADE', '#00f0ff', -13.86, 2.82, 2.7, Math.PI / 2, 2.05, 0.42);
+  addIlluminatedSign('THE RUBY ROOM', '#ff3456', 13.86, 2.82, 2.7, -Math.PI / 2, 2.05, 0.42);
 
   // =========================================================================
-  // 3. VIP LOUNGE (East Wing: x = +7.5..+13.5, z = -6..+3.52, elevation y = 0.35)
-  //    L-notched south-west corner (x = 7.5..10.65 trimmed to z = 2.72) leaves a wide 1.05m
-  //    ground-floor walkway past the East Grand Staircase rail to The Ruby Room!
+  // 3. VIP LOUNGE (East Wing: x = +7.5..+13.98, z = -6.0..+1.25, elevation y = 0.35)
+  //    Clean straight south rail at z = 1.25 leaving a wide 2.80m corridor (z = 1.25..4.05) to Ruby Room!
   // =========================================================================
   const vipCarpetMat = new THREE.MeshStandardMaterial({
     map: tileTexture(textures.velvet, 5, 6),
@@ -651,46 +649,34 @@ export function buildInterior(
     roughness: 0.78,
     metalness: 0.06,
   });
-  // Main VIP deck (x: 7.5..13.98, z: -6.0..+2.72)
-  const vipPlatformMain = new THREE.Mesh(new THREE.BoxGeometry(6.48, 0.35, 8.72), vipCarpetMat);
-  vipPlatformMain.position.set(10.74, 0.175, -1.64);
-  vipPlatformMain.receiveShadow = true;
-  group.add(vipPlatformMain);
-  // South-east extension under Booth #2 (x: 10.65..13.98, z: 2.72..3.52)
-  const vipPlatformSouthExt = new THREE.Mesh(new THREE.BoxGeometry(3.33, 0.35, 0.8), vipCarpetMat);
-  vipPlatformSouthExt.position.set(12.315, 0.175, 3.12);
-  vipPlatformSouthExt.receiveShadow = true;
-  group.add(vipPlatformSouthExt);
+  const vipPlatform = new THREE.Mesh(new THREE.BoxGeometry(6.48, 0.35, 7.25), vipCarpetMat);
+  vipPlatform.position.set(10.74, 0.175, -2.375);
+  vipPlatform.receiveShadow = true;
+  group.add(vipPlatform);
 
   // Sleek metallic step edge & glowing gold/purple LED recessed perimeter strip
-  const vipEdgeWestA = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 5.5), goldVipMat);
-  vipEdgeWestA.position.set(7.49, 0.34, -3.25);
+  const vipEdgeWestA = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 5.25), goldVipMat);
+  vipEdgeWestA.position.set(7.49, 0.34, -3.375);
   group.add(vipEdgeWestA);
-  const vipEdgeWestB = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 1.26), goldVipMat);
-  vipEdgeWestB.position.set(7.49, 0.34, 2.09);
-  group.add(vipEdgeWestB);
   const vipEdgeNorth = new THREE.Mesh(new THREE.BoxGeometry(6.45, 0.05, 0.05), violetVipMat);
   vipEdgeNorth.position.set(10.72, 0.34, -6.01);
   group.add(vipEdgeNorth);
-  const vipEdgeSouthA = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.05, 0.05), violetVipMat);
-  vipEdgeSouthA.position.set(9.08, 0.34, 2.72);
-  group.add(vipEdgeSouthA);
-  const vipEdgeSouthB = new THREE.Mesh(new THREE.BoxGeometry(3.32, 0.05, 0.05), violetVipMat);
-  vipEdgeSouthB.position.set(12.32, 0.34, 3.51);
-  group.add(vipEdgeSouthB);
+  const vipEdgeSouth = new THREE.Mesh(new THREE.BoxGeometry(6.45, 0.05, 0.05), violetVipMat);
+  vipEdgeSouth.position.set(10.72, 0.34, 1.25);
+  group.add(vipEdgeSouth);
 
-  // Smooth Entry Steps at x = 7.12..7.5, z = -0.45..+1.45 (leaves VIP bouncer at (6.9, 0, 1.6) completely flat!)
+  // Smooth Entry Steps at x = 7.12..7.5, z = -0.75..+1.15 (aligned to LAYOUT.vip.gate z = 0.2!)
   const step1 = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 1.9), darkMetalMat);
-  step1.position.set(7.24, 0.06, 0.5);
+  step1.position.set(7.24, 0.06, 0.2);
   group.add(step1);
   const step2 = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 1.9), darkMetalMat);
-  step2.position.set(7.4, 0.12, 0.5);
+  step2.position.set(7.4, 0.12, 0.2);
   group.add(step2);
   const stepGlow1 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.025, 1.88), goldVipMat);
-  stepGlow1.position.set(7.11, 0.115, 0.5);
+  stepGlow1.position.set(7.11, 0.115, 0.2);
   group.add(stepGlow1);
   const stepGlow2 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.025, 1.88), goldVipMat);
-  stepGlow2.position.set(7.28, 0.235, 0.5);
+  stepGlow2.position.set(7.28, 0.235, 0.2);
   group.add(stepGlow2);
 
   // Glass & Brass Balustrade Railings around VIP Lounge Perimeter (posts instanced!)
@@ -750,12 +736,9 @@ export function buildInterior(
     });
   };
 
-  addBalustrade(7.56, -5.96, 7.56, -0.46, 'vip-rail-west-north');
-  addBalustrade(7.56, 1.46, 7.56, 2.72, 'vip-rail-west-south');
+  addBalustrade(7.56, -5.96, 7.56, -0.76, 'vip-rail-west-north');
   addBalustrade(7.56, -5.96, 13.85, -5.96, 'vip-rail-north');
-  addBalustrade(7.56, 2.72, 10.65, 2.72, 'vip-rail-south-west');
-  addBalustrade(10.65, 2.72, 10.65, 3.48, 'vip-rail-south-step');
-  addBalustrade(10.65, 3.48, 13.85, 3.48, 'vip-rail-south-east');
+  addBalustrade(7.56, 1.25, 13.85, 1.25, 'vip-rail-south');
 
   if (vipPostTransforms.length > 0) {
     const vipPostGeo = new THREE.CylinderGeometry(0.026, 0.032, 0.96, 10);
@@ -767,8 +750,8 @@ export function buildInterior(
     group.add(vipPostInst);
   }
 
-  // 3 Curved/U-Shaped Tufted Dark Leather Banquette Booths + Glowing Cocktail Tables (shared geometries!)
-  const boothZs = [-3.9, -0.75, 2.4];
+  // 3 Curved/U-Shaped Tufted Dark Leather Banquette Booths + Glowing Cocktail Tables (z = -4.6, -2.1, +0.15)
+  const boothZs = [-4.6, -2.1, 0.15];
   const iceBucketMat = new THREE.MeshStandardMaterial({
     color: 0xdaf4ff,
     emissive: new THREE.Color(0x6ad4ff),
@@ -800,18 +783,18 @@ export function buildInterior(
     roughness: 0.22,
   });
 
-  // Shared geometries across all 3 VIP booths
-  const boothSeatGeo = new THREE.BoxGeometry(1.1, 0.44, 2.35);
-  const boothBackGeo = new THREE.BoxGeometry(0.36, 1.08, 2.48);
-  const boothTrimGeo = new THREE.BoxGeometry(0.06, 0.04, 2.48);
-  const boothPipeGeo = new THREE.BoxGeometry(0.03, 0.03, 2.34);
-  const wingSeatGeo = new THREE.BoxGeometry(1.25, 0.44, 0.48);
-  const wingBackGeo = new THREE.BoxGeometry(1.3, 0.88, 0.22);
+  // Shared geometries across all 3 VIP booths (compactly proportioned so all 3 fit cleanly inside z <= 1.25)
+  const boothSeatGeo = new THREE.BoxGeometry(1.1, 0.44, 1.88);
+  const boothBackGeo = new THREE.BoxGeometry(0.36, 1.08, 1.98);
+  const boothTrimGeo = new THREE.BoxGeometry(0.06, 0.04, 1.98);
+  const boothPipeGeo = new THREE.BoxGeometry(0.03, 0.03, 1.86);
+  const wingSeatGeo = new THREE.BoxGeometry(1.25, 0.44, 0.4);
+  const wingBackGeo = new THREE.BoxGeometry(1.3, 0.88, 0.2);
   const wingTrimGeo = new THREE.BoxGeometry(1.28, 0.03, 0.04);
   const tablePedGeo = new THREE.CylinderGeometry(0.18, 0.26, 0.48, 14);
-  const tableUnderGeo = new THREE.BoxGeometry(0.76, 0.025, 1.26);
-  const tableTopGeo = new THREE.BoxGeometry(0.82, 0.035, 1.32);
-  const stripLongGeo = new THREE.BoxGeometry(0.018, 0.022, 1.34);
+  const tableUnderGeo = new THREE.BoxGeometry(0.76, 0.025, 1.02);
+  const tableTopGeo = new THREE.BoxGeometry(0.82, 0.035, 1.08);
+  const stripLongGeo = new THREE.BoxGeometry(0.018, 0.022, 1.1);
   const stripShortGeo = new THREE.BoxGeometry(0.84, 0.022, 0.018);
   const bucketGeo = new THREE.CylinderGeometry(0.11, 0.085, 0.22, 14);
   const bottleGeo = new THREE.CylinderGeometry(0.028, 0.042, 0.3, 10);
@@ -840,8 +823,8 @@ export function buildInterior(
     seatPiping.position.set(12.4, 0.435, 0);
     boothGroup.add(seatPiping);
 
-    const wingOffset = i === 2 ? 0.86 : 1.04;
-    const wingBackOffset = i === 2 ? 1.02 : 1.24;
+    const wingOffset = 0.78;
+    const wingBackOffset = 0.92;
     for (const side of [-1, 1]) {
       const wingSeat = new THREE.Mesh(wingSeatGeo, leatherMat);
       wingSeat.position.set(12.25, 0.22, side * wingOffset);
@@ -874,7 +857,7 @@ export function buildInterior(
       stripLong.position.set(11.25 + ex, 0.495, 0);
       boothGroup.add(stripLong);
     }
-    for (const ez of [-0.665, 0.665]) {
+    for (const ez of [-0.545, 0.545]) {
       const stripShort = new THREE.Mesh(stripShortGeo, edgeGlowMat);
       stripShort.position.set(11.25, 0.495, ez);
       boothGroup.add(stripShort);
@@ -894,7 +877,7 @@ export function buildInterior(
     foilCap.rotation.z = 0.22;
     boothGroup.add(foilCap);
 
-    for (const cz of [-0.36, 0.42]) {
+    for (const cz of [-0.32, 0.36]) {
       const coaster = new THREE.Mesh(coasterGeo, ledCoasterMat);
       coaster.position.set(11.12, 0.53, cz);
       boothGroup.add(coaster);
@@ -902,7 +885,7 @@ export function buildInterior(
 
     group.add(boothGroup);
 
-    const boothHalfZ = i === 2 ? 1.06 : 1.32;
+    const boothHalfZ = 1.02;
     colliders.push(
       {
         id: `vip-booth-${i}`,
@@ -918,8 +901,8 @@ export function buildInterior(
         id: `vip-table-${i}`,
         minX: 10.8,
         maxX: 11.68,
-        minZ: bz - 0.68,
-        maxZ: bz + 0.68,
+        minZ: bz - 0.55,
+        maxZ: bz + 0.55,
         minY: 0,
         maxY: 2.0,
         active: true,
@@ -945,7 +928,7 @@ export function buildInterior(
   interactables.push({
     id: 'vip-bottle-service',
     label: 'Order VIP Bottle Service (Sparklers!)',
-    position: new THREE.Vector3(11.25, 1.15, -0.75),
+    position: new THREE.Vector3(11.25, 1.15, -2.1),
     radius: 2.8,
     onInteract: (ctx) => {
       bottleServiceTimer = 7.5;
@@ -963,7 +946,7 @@ export function buildInterior(
   // Warm Purple/Gold Uplight Sconces along East VIP Wall (tucked cleanly under y = 3.04 Mezzanine slab)
   const sconceHousingGeo = new THREE.BoxGeometry(0.14, 1.55, 0.22);
   const sconceGlowGeo = new THREE.BoxGeometry(0.05, 1.44, 0.1);
-  for (const sz of [-5.4, -2.32, 0.82, 3.15]) {
+  for (const sz of [-5.4, -3.35, -1.0, 0.95]) {
     const sconceHousing = new THREE.Mesh(sconceHousingGeo, darkMetalMat);
     sconceHousing.position.set(13.88, 2.05, sz);
     group.add(sconceHousing);
@@ -975,7 +958,7 @@ export function buildInterior(
 
   // Subtle localized warm VIP booth fill so tufted leather booths read warmly under Mezzanine
   const vipBoothLight = new THREE.PointLight(0xffb88c, 10, 11, 1.5);
-  vipBoothLight.position.set(11.4, 2.65, -1.2);
+  vipBoothLight.position.set(11.4, 2.65, -2.2);
   group.add(vipBoothLight);
 
   let vestLightActive = true;

@@ -343,11 +343,11 @@ export function buildDoors(
   }
 
   // =========================================================================
-  // 3. VIP SWING GATE at (7.5, 0, 0.5) — width 1.8m (z: -0.4..+1.4), starts locked
+  // 3. VIP SWING GATE at (7.5, 0, 0.2) — width 1.8m (z: -0.7..+1.1), starts locked
   // =========================================================================
   {
     const gateRoot = new THREE.Group();
-    gateRoot.position.set(7.5, 0, 0.5);
+    gateRoot.position.set(7.5, 0, 0.2);
     group.add(gateRoot);
 
     // Tall brushed brass portal pillars framing VIP entry arch
@@ -407,14 +407,14 @@ export function buildDoors(
 
     const vipDoor = registerDoor({
       id: 'vip',
-      position: new THREE.Vector3(7.5, 0, 0.5),
+      position: new THREE.Vector3(7.5, 0, 0.2),
       initialLocked: true,
       collider: {
         id: 'door-vip',
         minX: 7.35,
         maxX: 7.68,
-        minZ: -0.45,
-        maxZ: 1.45,
+        minZ: -0.75,
+        maxZ: 1.15,
         active: true,
       },
       leftPivot: northPivot,
@@ -428,7 +428,7 @@ export function buildDoors(
     interactables.push({
       id: 'door-vip',
       label: 'VIP Lounge Gate',
-      position: new THREE.Vector3(7.5, 1.2, 0.5),
+      position: new THREE.Vector3(7.5, 1.2, 0.2),
       radius: 2.5,
       getLabel: () => {
         if (vipDoor.controller.locked) return 'VIP Lounge Gate (Locked)';
@@ -636,25 +636,25 @@ export function buildDoors(
   }
 
   // =========================================================================
-  // 6. NEON ARCADE & CHILL LOUNGE DOUBLE DOORS at (-14.0, 0, 4.6)
-  //    Opening z = +3.85..+5.35 (width 1.5m), height 2.6m, swings -X into Arcade Lounge
+  // 6. NEON ARCADE & CHILL LOUNGE DOUBLE DOORS at (-14.0, 0, 2.70)
+  //    Opening z = +1.85..+3.55 (width 1.70m), height 2.6m, swings -X into Arcade Lounge
   // =========================================================================
   {
     const arcRoot = new THREE.Group();
-    arcRoot.position.set(-14.0, 0, 4.6);
+    arcRoot.position.set(-14.0, 0, 2.7);
     group.add(arcRoot);
 
-    for (const sz of [-0.77, 0.77]) {
+    for (const sz of [-0.87, 0.87]) {
       const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.64, 0.09), frameMat);
       jamb.position.set(0, 1.32, sz);
       arcRoot.add(jamb);
     }
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.1, 1.62), frameMat);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.1, 1.82), frameMat);
     lintel.position.set(0, 2.62, 0);
     arcRoot.add(lintel);
 
     const arcLedMat = createLedMat(0x00eeff);
-    const arcLedOuter = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.48), arcLedMat);
+    const arcLedOuter = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.56), arcLedMat);
     arcLedOuter.position.set(0.24, 2.62, 0);
     arcRoot.add(arcLedOuter);
     const arcLedInner = arcLedOuter.clone();
@@ -662,23 +662,23 @@ export function buildDoors(
     arcRoot.add(arcLedInner);
 
     const northPivot = new THREE.Group();
-    northPivot.position.set(0, 0, -0.72);
+    northPivot.position.set(0, 0, -0.82);
     arcRoot.add(northPivot);
 
     const southPivot = new THREE.Group();
-    southPivot.position.set(0, 0, 0.72);
+    southPivot.position.set(0, 0, 0.82);
     arcRoot.add(southPivot);
 
     const buildArcadeLeaf = (pivot: THREE.Group, dirZ: 1 | -1): void => {
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.085, 2.54, 0.71), heavyDoorMat);
-      leaf.position.set(0, 1.27, dirZ * 0.355);
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.085, 2.54, 0.81), heavyDoorMat);
+      leaf.position.set(0, 1.27, dirZ * 0.405);
       pivot.add(leaf);
-      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.095, 1.48, 0.24), smokedGlassMat);
-      pane.position.set(0, 1.48, dirZ * 0.38);
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.095, 1.48, 0.28), smokedGlassMat);
+      pane.position.set(0, 1.48, dirZ * 0.44);
       pivot.add(pane);
       for (const xSide of [-0.08, 0.08]) {
         const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.54, 10), brassMat);
-        handle.position.set(xSide, 1.15, dirZ * 0.58);
+        handle.position.set(xSide, 1.15, dirZ * 0.68);
         pivot.add(handle);
       }
     };
@@ -688,14 +688,14 @@ export function buildDoors(
 
     const arcDoor = registerDoor({
       id: 'arcade',
-      position: new THREE.Vector3(-14.0, 0, 4.6),
+      position: new THREE.Vector3(-14.0, 0, 2.7),
       initialLocked: false,
       collider: {
         id: 'door-arcade',
         minX: -14.22,
         maxX: -13.84,
-        minZ: 3.85,
-        maxZ: 5.35,
+        minZ: 1.85,
+        maxZ: 3.55,
         minY: 0,
         maxY: 2.7,
         active: true,
@@ -711,7 +711,7 @@ export function buildDoors(
     interactables.push({
       id: 'door-arcade',
       label: 'Open Arcade Lounge Door',
-      position: new THREE.Vector3(-14.0, 1.3, 4.6),
+      position: new THREE.Vector3(-14.0, 1.3, 2.7),
       radius: 2.6,
       getLabel: () => (arcDoor.controller.isOpen ? 'Close Arcade Lounge Door' : 'Open Arcade Lounge Door'),
       onInteract: () => {
@@ -721,25 +721,25 @@ export function buildDoors(
   }
 
   // =========================================================================
-  // 7. THE RUBY ROOM DOUBLE DOORS at (+14.0, 0, 4.6)
-  //    Opening z = +3.85..+5.35 (width 1.5m), height 2.6m, swings +X into Ruby Room
+  // 7. THE RUBY ROOM DOUBLE DOORS at (+14.0, 0, 2.70)
+  //    Opening z = +1.85..+3.55 (width 1.70m), height 2.6m, swings +X into Ruby Room
   // =========================================================================
   {
     const rubyRoot = new THREE.Group();
-    rubyRoot.position.set(14.0, 0, 4.6);
+    rubyRoot.position.set(14.0, 0, 2.7);
     group.add(rubyRoot);
 
-    for (const sz of [-0.77, 0.77]) {
+    for (const sz of [-0.87, 0.87]) {
       const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.64, 0.09), frameMat);
       jamb.position.set(0, 1.32, sz);
       rubyRoot.add(jamb);
     }
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.1, 1.62), frameMat);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.1, 1.82), frameMat);
     lintel.position.set(0, 2.62, 0);
     rubyRoot.add(lintel);
 
     const rubyLedMat = createLedMat(0xff2c4d);
-    const rubyLedOuter = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.48), rubyLedMat);
+    const rubyLedOuter = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.56), rubyLedMat);
     rubyLedOuter.position.set(-0.24, 2.62, 0);
     rubyRoot.add(rubyLedOuter);
     const rubyLedInner = rubyLedOuter.clone();
@@ -747,26 +747,26 @@ export function buildDoors(
     rubyRoot.add(rubyLedInner);
 
     const northPivot = new THREE.Group();
-    northPivot.position.set(0, 0, -0.72);
+    northPivot.position.set(0, 0, -0.82);
     rubyRoot.add(northPivot);
 
     const southPivot = new THREE.Group();
-    southPivot.position.set(0, 0, 0.72);
+    southPivot.position.set(0, 0, 0.82);
     rubyRoot.add(southPivot);
 
     const buildRubyLeaf = (pivot: THREE.Group, dirZ: 1 | -1): void => {
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.085, 2.54, 0.71), velvetDoorMat);
-      leaf.position.set(0, 1.27, dirZ * 0.355);
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.085, 2.54, 0.81), velvetDoorMat);
+      leaf.position.set(0, 1.27, dirZ * 0.405);
       pivot.add(leaf);
-      const kick = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.24, 0.66), brassMat);
-      kick.position.set(0, 0.14, dirZ * 0.355);
+      const kick = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.24, 0.76), brassMat);
+      kick.position.set(0, 0.14, dirZ * 0.405);
       pivot.add(kick);
       for (const xSide of [-0.08, 0.08]) {
         const bar = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.016, 0.016, 0.52, 10).rotateX(Math.PI / 2),
+          new THREE.CylinderGeometry(0.016, 0.016, 0.58, 10).rotateX(Math.PI / 2),
           brassMat
         );
-        bar.position.set(xSide, 1.05, dirZ * 0.355);
+        bar.position.set(xSide, 1.05, dirZ * 0.405);
         pivot.add(bar);
       }
     };
@@ -776,14 +776,14 @@ export function buildDoors(
 
     const rubyDoor = registerDoor({
       id: 'ruby',
-      position: new THREE.Vector3(14.0, 0, 4.6),
+      position: new THREE.Vector3(14.0, 0, 2.7),
       initialLocked: false,
       collider: {
         id: 'door-ruby',
         minX: 13.84,
         maxX: 14.22,
-        minZ: 3.85,
-        maxZ: 5.35,
+        minZ: 1.85,
+        maxZ: 3.55,
         minY: 0,
         maxY: 2.7,
         active: true,
@@ -799,7 +799,7 @@ export function buildDoors(
     interactables.push({
       id: 'door-ruby',
       label: 'Open Ruby Room Door',
-      position: new THREE.Vector3(14.0, 1.3, 4.6),
+      position: new THREE.Vector3(14.0, 1.3, 2.7),
       radius: 2.6,
       getLabel: () => (rubyDoor.controller.isOpen ? 'Close Ruby Room Door' : 'Open Ruby Room Door'),
       onInteract: () => {

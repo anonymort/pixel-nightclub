@@ -186,6 +186,170 @@ export function stepBrawlFight(npc: NPCEntity, elapsed: number): void {
   pose.rElbowX = -1.45 + Math.max(0, -jab) * 0.75;
 }
 
+export function stepPlayerArgue(
+  npc: NPCEntity,
+  elapsed: number,
+  playerPos: THREE.Vector3
+): void {
+  const pose = scratchPose;
+  const t = elapsed + npc.phaseOffset;
+  npc.targetYaw = Math.atan2(playerPos.x - npc.x, playerPos.z - npc.z);
+
+  const jabPoint = Math.sin(t * 6.4);
+  pose.hipY = npc.rig.baseHipY - 0.025;
+  pose.lHipZ = 0.08;
+  pose.rHipZ = -0.08;
+  pose.torsoX = 0.12 + Math.max(0, jabPoint) * 0.06;
+  pose.torsoY = -0.16 + jabPoint * 0.12;
+  pose.headX = 0.04;
+  pose.headY = Math.sin(t * 7.8) * 0.26;
+
+  // Right arm pointing sharply at player, left arm gesturing exasperatedly
+  pose.rShoulderX = -1.32 + jabPoint * 0.16;
+  pose.rShoulderZ = -0.16;
+  pose.rElbowX = -0.35 - Math.max(0, -jabPoint) * 0.35;
+
+  pose.lShoulderX = -0.78 + Math.cos(t * 5.2) * 0.2;
+  pose.lShoulderZ = 0.42;
+  pose.lElbowX = -0.92;
+}
+
+export function stepPlayerBrawl(
+  npc: NPCEntity,
+  elapsed: number,
+  playerPos: THREE.Vector3
+): void {
+  const pose = scratchPose;
+  const t = elapsed + npc.phaseOffset;
+  npc.targetYaw = Math.atan2(playerPos.x - npc.x, playerPos.z - npc.z);
+
+  // 1. Staggered hit reaction (zero-gore recoil)
+  if (npc.hitReactTimer > 0) {
+    const recoil = Math.min(1, npc.hitReactTimer / 0.32);
+    pose.hipY = npc.rig.baseHipY - 0.05 * recoil;
+    pose.lHipZ = 0.14;
+    pose.rHipZ = -0.14;
+    pose.torsoX = -0.26 * recoil;
+    pose.torsoY = 0.24 * recoil;
+    pose.headX = -0.32 * recoil;
+    pose.headZ = 0.22 * recoil;
+    pose.lShoulderX = -0.75;
+    pose.lShoulderZ = 0.65 * recoil + 0.25;
+    pose.lElbowX = -0.85;
+    pose.rShoulderX = -0.65;
+    pose.rShoulderZ = -0.65 * recoil - 0.25;
+    pose.rElbowX = -0.85;
+    return;
+  }
+
+  // 2. Visible 0.45s telegraphed wind-up pullback (clear cue to hold [Space]!)
+  if (npc.combatWindupTimer > 0) {
+    const windU = 1 - clamp(npc.combatWindupTimer / 0.45, 0, 1);
+    pose.hipY = npc.rig.baseHipY - 0.1;
+    pose.lHipZ = 0.14;
+    pose.rHipZ = -0.14;
+    pose.lHipX = -0.28;
+    pose.lKneeX = 0.44;
+    pose.rHipX = 0.18;
+    pose.rKneeX = 0.28;
+
+    pose.torsoX = 0.14;
+    pose.torsoY = -0.58 * (0.5 + 0.5 * windU);
+    pose.headY = 0.34;
+
+    // Left guard fist up, right arm coiled far back for heavy haymaker telegraph!
+    pose.lShoulderX = -1.25;
+    pose.lShoulderZ = 0.18;
+    pose.lElbowX = -1.45;
+
+    pose.rShoulderX = -0.95 + 0.35 * windU;
+    pose.rShoulderY = -0.55;
+    pose.rShoulderZ = -0.92;
+    pose.rElbowX = -1.35;
+    return;
+  }
+
+  // 3. Punch snap follow-through!
+  if (npc.combatSwingFollowTimer > 0) {
+    pose.hipY = npc.rig.baseHipY - 0.08;
+    pose.lHipZ = 0.14;
+    pose.rHipZ = -0.14;
+    pose.torsoX = 0.24;
+    pose.torsoY = 0.52;
+    pose.headY = -0.22;
+
+    pose.lShoulderX = -0.95;
+    pose.lShoulderZ = 0.35;
+    pose.lElbowX = -1.55;
+
+    pose.rShoulderX = -1.62;
+    pose.rShoulderY = 0.25;
+    pose.rShoulderZ = -0.12;
+    pose.rElbowX = -0.14;
+    return;
+  }
+
+  // 4. Active bobbing boxer guard stance
+  const bob = Math.sin(t * 7.2);
+  const weave = Math.cos(t * 3.6);
+  pose.hipY = npc.rig.baseHipY - 0.09 + Math.abs(bob) * 0.025;
+  pose.lHipZ = 0.12;
+  pose.rHipZ = -0.12;
+  pose.lHipX = -0.26;
+  pose.lKneeX = 0.42;
+  pose.rHipX = 0.14;
+  pose.rKneeX = 0.26;
+
+  pose.torsoX = 0.16;
+  pose.torsoY = -0.18 + weave * 0.14;
+  pose.torsoZ = weave * 0.08;
+  pose.headX = 0.06;
+  pose.headY = -weave * 0.1;
+
+  pose.lShoulderX = -1.28 + bob * 0.08;
+  pose.lShoulderY = -0.22;
+  pose.lShoulderZ = 0.22;
+  pose.lElbowX = -1.62;
+
+  pose.rShoulderX = -1.22 - bob * 0.08;
+  pose.rShoulderY = 0.26;
+  pose.rShoulderZ = -0.22;
+  pose.rElbowX = -1.66;
+}
+
+export function stepKoDazed(npc: NPCEntity, elapsed: number): void {
+  const pose = scratchPose;
+  const t = elapsed + npc.phaseOffset;
+
+  // Zero-gore comic slumped sitting pose under orbiting golden 3D stars!
+  pose.hipY = 0.42;
+  pose.hipRotY = 0;
+  pose.hipRotZ = Math.sin(t * 1.8) * 0.06;
+
+  // Legs stretched & splayed forward on the sidewalk
+  pose.lHipX = -1.48;
+  pose.lHipZ = 0.24;
+  pose.lKneeX = 0.36;
+  pose.rHipX = -1.42;
+  pose.rHipZ = -0.24;
+  pose.rKneeX = 0.42;
+
+  // Torso slumped slightly backward, dizzy swaying head
+  pose.torsoX = -0.24 + Math.sin(t * 2.1) * 0.05;
+  pose.torsoZ = Math.cos(t * 1.9) * 0.08;
+  pose.headX = 0.26 + Math.sin(t * 3.1) * 0.14;
+  pose.headY = Math.cos(t * 2.6) * 0.36;
+  pose.headZ = Math.sin(t * 2.6) * 0.24;
+
+  // Hands propped loosely down on the pavement for balance
+  pose.lShoulderX = 0.24;
+  pose.lShoulderZ = 0.44;
+  pose.lElbowX = -0.28;
+  pose.rShoulderX = 0.22;
+  pose.rShoulderZ = -0.44;
+  pose.rElbowX = -0.32;
+}
+
 export function stepBouncerBreakup(npc: NPCEntity, elapsed: number): void {
   const pose = scratchPose;
   const wave = Math.sin(elapsed * 6.5);
@@ -1066,6 +1230,20 @@ export function stepQueueWait(npc: NPCEntity, elapsed: number): void {
   const pose = scratchPose;
   const t = elapsed + npc.phaseOffset;
 
+  if (npc.crowdReactTimer > 0) {
+    npc.targetYaw = Math.atan2(npc.crowdReactX - npc.x, npc.crowdReactZ - npc.z);
+    const gasp = Math.sin(elapsed * 7.5 + npc.phaseOffset);
+    pose.hipY = npc.rig.baseHipY - 0.03;
+    pose.headX = -0.06;
+    pose.lShoulderX = -2.1 + gasp * 0.2;
+    pose.lShoulderZ = 0.36;
+    pose.lElbowX = -0.65;
+    pose.rShoulderX = -2.05 - gasp * 0.2;
+    pose.rShoulderZ = -0.36;
+    pose.rElbowX = -0.65;
+    return;
+  }
+
   pose.hipY = npc.rig.baseHipY + Math.sin(t * 1.6) * 0.008;
   pose.hipRotZ = Math.sin(t * 0.8) * 0.03;
   pose.torsoZ = -Math.sin(t * 0.8) * 0.025;
@@ -1116,6 +1294,22 @@ export function stepDancing(npc: NPCEntity, ctx: PoseStepContext): void {
     pose.lElbowX = -0.55;
     pose.rShoulderX = -0.5;
     pose.rElbowX = -1.1;
+    return;
+  }
+
+  // Crowd reacts to nearby player brawl (turn toward commotion & cheer/gasp!)
+  if (npc.crowdReactTimer > 0) {
+    npc.targetYaw = Math.atan2(npc.crowdReactX - npc.x, npc.crowdReactZ - npc.z);
+    const cheer = Math.sin(elapsed * 8.5 + npc.phaseOffset);
+    pose.hipY = npc.rig.baseHipY - 0.04 + Math.max(0, cheer) * 0.04;
+    pose.torsoX = -0.05;
+    pose.headX = -0.08 + cheer * 0.12;
+    pose.lShoulderX = -2.35 + cheer * 0.24;
+    pose.lShoulderZ = 0.38;
+    pose.lElbowX = -0.55;
+    pose.rShoulderX = -2.35 - cheer * 0.24;
+    pose.rShoulderZ = -0.38;
+    pose.rElbowX = -0.55;
     return;
   }
 

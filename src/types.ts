@@ -114,6 +114,18 @@ export interface NightStats {
   nightTimeLabel: string;
 }
 
+export interface PlayerCombatState {
+  active: boolean;
+  stage: 'none' | 'disagreement' | 'brawl' | 'ko-player' | 'ko-opponent' | 'security-eject';
+  opponentId: string | null;
+  opponentName: string | null;
+  playerComposure: number;
+  opponentComposure: number;
+  indoorPunchesThrown: number;
+  isBlocking: boolean;
+  koDazeLevel: number;
+}
+
 export type SfxId =
   | 'water'
   | 'dryer'
@@ -126,7 +138,12 @@ export type SfxId =
   | 'flush'
   | 'sparkler'
   | 'cab'
-  | 'cue';
+  | 'cue'
+  | 'argue'
+  | 'punch'
+  | 'block'
+  | 'hit-stagger'
+  | 'ko-bell';
 
 export interface InteractionContext {
   showToast: (text: string, duration?: number) => void;
@@ -144,21 +161,7 @@ export interface InteractionContext {
   getIntoxication: () => IntoxicationState;
   toggleCoatCheck: () => { checked: boolean; ticketNumber: number | null };
   cycleLightingProgram: () => { id: LightingProgram; label: string };
-  playSfx: (
-    sfx:
-      | 'water'
-      | 'dryer'
-      | 'arcade'
-      | 'scratch'
-      | 'romance'
-      | 'whistle'
-      | 'bell'
-      | 'ramen'
-      | 'flush'
-      | 'sparkler'
-      | 'cab'
-      | 'cue'
-  ) => void;
+  playSfx: (sfx: SfxId) => void;
   setRomancePartner: (name: string) => void;
   consumeDrinkForGift: () => string | null;
   toggleDance: () => boolean;

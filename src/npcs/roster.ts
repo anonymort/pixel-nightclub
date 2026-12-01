@@ -98,13 +98,13 @@ export function spawnNPCRoster(parent: THREE.Group, spots: SpotRegistry): SpawnR
       hasBeard: false,
     }),
     x: 6.9,
-    z: 1.6,
+    z: 0.85,
     floorY: FLOOR_Y,
     targetFloorY: FLOOR_Y,
     yaw: -Math.PI * 0.36,
     targetYaw: -Math.PI * 0.36,
     homeX: 6.9,
-    homeZ: 1.6,
+    homeZ: 0.85,
     homeYaw: -Math.PI * 0.36,
     homeFloorY: FLOOR_Y,
     walkSpeed: 1.3,
@@ -220,9 +220,9 @@ export function spawnNPCRoster(parent: THREE.Group, spots: SpotRegistry): SpawnR
       id: 'bartender-2',
       seed: 3002,
       outfit: 'bartender' as OutfitStyle,
-      z: 1.4,
-      minZ: 0.25,
-      maxZ: 2.4,
+      z: 0.15,
+      minZ: -0.55,
+      maxZ: 0.85,
       drinkColor: 0x00e5ff,
       socialName: 'Maya',
     },
@@ -350,6 +350,7 @@ export function spawnNPCRoster(parent: THREE.Group, spots: SpotRegistry): SpawnR
     { id: 'ped-far-2', seed: 8205, x: 2.2, z: 27.25, dir: -1, minX: -17.0, maxX: 17.0, speed: 1.2, hasPhone: true, hasTote: false },
     { id: 'ped-far-3', seed: 8206, x: 12.8, z: 26.9, dir: -1, minX: -17.0, maxX: 17.0, speed: 1.35, hasPhone: false, hasTote: false },
   ];
+  const pedNames = ['Rocco', 'Tessa', 'Dante', 'Niko', 'Mila', 'Zane'];
   for (let i = 0; i < pedSpecs.length; i++) {
     const s = pedSpecs[i];
     const rig = buildAvatar({
@@ -393,6 +394,7 @@ export function spawnNPCRoster(parent: THREE.Group, spots: SpotRegistry): SpawnR
         pedLaneZ: s.z,
         pedMinX: s.minX,
         pedMaxX: s.maxX,
+        socialName: pedNames[i % pedNames.length],
       })
     );
   }
@@ -1003,6 +1005,7 @@ export function spawnNPCRoster(parent: THREE.Group, spots: SpotRegistry): SpawnR
   // ===========================================================================
   const queueOutfits: OutfitStyle[] = ['jacket', 'dress', 'smartCasual', 'jacket', 'dress'];
   const queueStyles: DanceStyle[] = ['deepGroove', 'smoothSway', 'clubBounce', 'chillNod', 'handsUpHype'];
+  const queueNames = ['Jax', 'Cleo', 'Vince', 'Rhea', 'Cruz'];
   for (let i = 0; i < spots.queueSlots.length; i++) {
     const id = `queue-guest-${i}`;
     spots.claimSpot('queue', id, i);
@@ -1044,6 +1047,7 @@ export function spawnNPCRoster(parent: THREE.Group, spots: SpotRegistry): SpawnR
         hasPhone,
         queueSlot: i,
         spotIndex: -1,
+        socialName: queueNames[i % queueNames.length],
       })
     );
   }
@@ -1052,6 +1056,10 @@ export function spawnNPCRoster(parent: THREE.Group, spots: SpotRegistry): SpawnR
   // 12. DANCE FLOOR CROWD (19 — includes Marco with hidden drink prop!)
   // ===========================================================================
   const danceOutfits: OutfitStyle[] = ['jacket', 'dress', 'smartCasual', 'dress', 'jacket', 'suit'];
+  const dancerNames = [
+    'Bram', 'Sloane', 'Jett', 'Kira', 'Lex', 'Soren', 'Nina', 'Troy', 'Jade',
+    'Remy', 'Tess', 'Cole', 'Vega', 'Milo', 'Lina', 'Axel', 'Gigi', 'Marco', 'Kane',
+  ];
   let chatDancer!: NPCEntity;
   for (let i = 0; i < 19; i++) {
     const isMarco = i === 17;
@@ -1113,7 +1121,7 @@ export function spawnNPCRoster(parent: THREE.Group, spots: SpotRegistry): SpawnR
       lockedToSpot: isMarco,
       queueSlot: -1,
       spotIndex: i,
-      socialName: isMarco ? 'Marco' : 'Clubber',
+      socialName: isMarco ? 'Marco' : dancerNames[i % dancerNames.length],
       isRomanceable: isMarco,
     });
     if (isMarco) chatDancer = npc;
@@ -1121,12 +1129,12 @@ export function spawnNPCRoster(parent: THREE.Group, spots: SpotRegistry): SpawnR
   }
 
   // ===========================================================================
-  // 13. BAR PATRONS (3 seated + 2 standing)
+  // 13. BAR PATRONS (3 seated + 2 standing, all cleanly inside z <= 1.20)
   // ===========================================================================
   const barSeatedSpecs: ReadonlyArray<{ z: number; outfit: OutfitStyle; drinkColor: number }> = [
     { z: -4.2, outfit: 'jacket', drinkColor: 0xffa62b },
     { z: -2.45, outfit: 'dress', drinkColor: 0xff2a6d },
-    { z: 1.925, outfit: 'smartCasual', drinkColor: 0x00e5ff },
+    { z: 0.25, outfit: 'smartCasual', drinkColor: 0x00e5ff },
   ];
   for (let i = 0; i < barSeatedSpecs.length; i++) {
     const cfg = barSeatedSpecs[i];
@@ -1215,12 +1223,12 @@ export function spawnNPCRoster(parent: THREE.Group, spots: SpotRegistry): SpawnR
   }
 
   // ===========================================================================
-  // 14. VIP GUESTS (3 seated + 3 standing including Lady Vance)
+  // 14. VIP GUESTS (3 seated at booths -4.6/-2.1/+0.15 + 3 standing inside z <= 1.20)
   // ===========================================================================
   const seatedVIP: ReadonlyArray<{ x: number; z: number; yaw: number; outfit: OutfitStyle; drinkColor: number }> = [
-    { x: 12.78, z: -3.9, yaw: -Math.PI * 0.52, outfit: 'suit', drinkColor: 0xffa62b },
-    { x: 12.78, z: -0.75, yaw: -Math.PI * 0.48, outfit: 'dress', drinkColor: 0xc84bff },
-    { x: 12.78, z: 2.4, yaw: -Math.PI * 0.54, outfit: 'suit', drinkColor: 0x00e5ff },
+    { x: 12.78, z: -4.6, yaw: -Math.PI * 0.52, outfit: 'suit', drinkColor: 0xffa62b },
+    { x: 12.78, z: -2.1, yaw: -Math.PI * 0.48, outfit: 'dress', drinkColor: 0xc84bff },
+    { x: 12.78, z: 0.15, yaw: -Math.PI * 0.54, outfit: 'suit', drinkColor: 0x00e5ff },
   ];
   for (let i = 0; i < seatedVIP.length; i++) {
     const cfg = seatedVIP[i];
@@ -1266,7 +1274,7 @@ export function spawnNPCRoster(parent: THREE.Group, spots: SpotRegistry): SpawnR
   const standVIP: ReadonlyArray<{ x: number; z: number; yaw: number; outfit: OutfitStyle; drinkColor: number }> = [
     { x: 9.45, z: -3.3, yaw: 0.72, outfit: 'celebrity', drinkColor: 0xffe89e },
     { x: 10.15, z: -2.2, yaw: -2.42, outfit: 'suit', drinkColor: 0xffa62b },
-    { x: 9.55, z: 2.35, yaw: 1.42, outfit: 'jacket', drinkColor: 0x2ef28a },
+    { x: 9.55, z: 0.45, yaw: 1.12, outfit: 'jacket', drinkColor: 0x2ef28a },
   ];
   let chatVipGuest!: NPCEntity;
   for (let i = 0; i < standVIP.length; i++) {
@@ -1501,7 +1509,7 @@ export function registerNPCInteractables(deps: RegisterInteractablesDeps): {
     id: 'bouncer-vip',
     label: 'Request VIP Access',
     getLabel: () => 'Speak to VIP Bouncer',
-    position: new THREE.Vector3(6.9, 1.5, 1.6),
+    position: new THREE.Vector3(6.9, 1.5, 0.85),
     radius: 2.9,
     onInteract: (ctx) => {
       named.vipBouncer.action = 'bouncer-wave';

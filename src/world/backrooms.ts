@@ -1041,7 +1041,8 @@ export function buildBackrooms(
   }
 
   // =========================================================================
-  // 3. GLOWING NEON GLOWSTICK BUCKET DISPENSER at (-7.2, 0, 2.65)
+  // 3. GLOWING NEON GLOWSTICK BUCKET DISPENSER at (-3.2, 0, 5.25)
+  //    Placed along south Main Hall wall west of entrance (100% clear of z = 1.25..4.05 corridor!)
   // =========================================================================
   const glowstickBowlMat = new THREE.MeshStandardMaterial({
     color: 0xd8f8ff,
@@ -1054,7 +1055,7 @@ export function buildBackrooms(
   });
   {
     const gsGroup = new THREE.Group();
-    gsGroup.position.set(-7.2, 0, 2.65);
+    gsGroup.position.set(-3.2, 0, 5.25);
 
     const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.76, 16), darkMetalMat);
     pedestal.position.y = 0.38;
@@ -1100,10 +1101,10 @@ export function buildBackrooms(
 
     colliders.push({
       id: 'glowstick-dispenser',
-      minX: -7.5,
-      maxX: -6.9,
-      minZ: 2.35,
-      maxZ: 2.95,
+      minX: -3.5,
+      maxX: -2.9,
+      minZ: 4.95,
+      maxZ: 5.55,
       minY: 0,
       maxY: 2.0,
       active: true,
@@ -1113,7 +1114,7 @@ export function buildBackrooms(
     interactables.push({
       id: 'pickup-glowstick',
       label: 'Grab Neon Glowstick',
-      position: new THREE.Vector3(-7.2, 0.95, 2.65),
+      position: new THREE.Vector3(-3.2, 0.95, 5.25),
       radius: 2.4,
       getLabel: () => `Grab ${GLOWSTICK_PALETTE[gsIdx].name} Glowstick`,
       onInteract: (ctx) => {

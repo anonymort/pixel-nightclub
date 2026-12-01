@@ -108,10 +108,10 @@ export function buildMezzanine(
 
   // South Center Overlook (between west/east stairwell cutouts)
   addDeckSlab(-4.8, 4.8, 1.8, 5.9);
-  // South-West Front Walkway Strip (in front of West stairwell cutout)
-  addDeckSlab(-11.2, -4.8, 1.8, 3.8);
-  // South-East Front Walkway Strip (in front of East stairwell cutout)
-  addDeckSlab(4.8, 11.2, 1.8, 3.8);
+  // South-West Front Walkway Strip (in front of West stairwell cutout z = 4.05..5.9)
+  addDeckSlab(-11.2, -4.8, 1.8, 4.05);
+  // South-East Front Walkway Strip (in front of East stairwell cutout z = 4.05..5.9)
+  addDeckSlab(4.8, 11.2, 1.8, 4.05);
   // South-West Top Stair Landing
   addDeckSlab(-13.9, -11.2, 1.8, 5.9);
   // South-East Top Stair Landing
@@ -202,11 +202,11 @@ export function buildMezzanine(
   addBalconyRailing(8.44, -7.48, 8.44, 1.84, 'mezz-rail-east', goldLedMat);
   addBalconyRailing(8.44, -7.46, 13.85, -7.46, 'mezz-rail-east-north', goldLedMat);
 
-  // Stairwell Cutout Safety Railings on Level 2 (leaves top landings x = ±11.2 wide open!)
-  addBalconyRailing(-11.18, 3.78, -4.82, 3.78, 'mezz-cutout-west-front', goldLedMat);
-  addBalconyRailing(-4.84, 3.78, -4.84, 5.82, 'mezz-cutout-west-end', goldLedMat);
-  addBalconyRailing(4.82, 3.78, 11.18, 3.78, 'mezz-cutout-east-front', goldLedMat);
-  addBalconyRailing(4.84, 3.78, 4.84, 5.82, 'mezz-cutout-east-end', goldLedMat);
+  // Stairwell Cutout Safety Railings on Level 2 (aligned to z = 4.05..5.82 cutouts!)
+  addBalconyRailing(-11.18, 4.05, -4.82, 4.05, 'mezz-cutout-west-front', goldLedMat);
+  addBalconyRailing(-4.84, 4.05, -4.84, 5.82, 'mezz-cutout-west-end', goldLedMat);
+  addBalconyRailing(4.82, 4.05, 11.18, 4.05, 'mezz-cutout-east-front', goldLedMat);
+  addBalconyRailing(4.84, 4.05, 4.84, 5.82, 'mezz-cutout-east-end', goldLedMat);
 
   if (balusterTransforms.length > 0) {
     const balusterGeo = new THREE.CylinderGeometry(0.026, 0.032, 1.04, 10);
@@ -220,9 +220,9 @@ export function buildMezzanine(
 
   // =========================================================================
   // 3. TWO SYMMETRICAL GRAND ILLUMINATED STAIRCASES (y = 0 -> 3.2)
-  //    West: x = -5.2 (y=0) -> x = -11.2 (y=3.2), z = 3.8..5.8
-  //    East: x = +5.2 (y=0) -> x = +11.2 (y=3.2), z = 3.8..5.8
-  //    Includes stepped underside blockers + side glass/stringer rail colliders!
+  //    West: x = -5.2 (y=0) -> x = -11.2 (y=3.2), z = 4.10..5.82
+  //    East: x = +5.2 (y=0) -> x = +11.2 (y=3.2), z = 4.10..5.82
+  //    Zero stair geometry or collider touches z < 4.05 (keeps z = 1.25..4.05 corridor 100% open!)
   // =========================================================================
   const stairStanchionTransforms: THREE.Matrix4[] = [];
   const stairRunTotal = 6.0;
@@ -239,8 +239,8 @@ export function buildMezzanine(
     const runTotal = stairRunTotal;
     const stepRun = runTotal / steps;
     const stepRise = Y / steps;
-    const stairZ = 4.8;
-    const stairWidth = 1.96;
+    const stairZ = 4.96;
+    const stairWidth = 1.66;
 
     const stairGroup = new THREE.Group();
     stairGroup.name = `${sideName}-grand-staircase`;
@@ -272,12 +272,12 @@ export function buildMezzanine(
     nosingInst.instanceMatrix.needsUpdate = true;
     stairGroup.add(treadInst, nosingInst);
 
-    // Sloped steel side stringers & glowing sloped brass handrails along z = 3.84 & z = 5.76
+    // Sloped steel side stringers & glowing sloped brass handrails along z = 4.13 & z = 5.79
     const slopeAngle = Math.atan2(Y, runTotal) * (side < 0 ? -1 : 1);
     const midX = (xStart + xEnd) * 0.5;
     const midY = Y * 0.5;
 
-    for (const railZ of [3.84, 5.76]) {
+    for (const railZ of [4.13, 5.79]) {
       const stringer = new THREE.Mesh(sharedStringerGeo, darkMetalMat);
       stringer.position.set(midX, midY - 0.14, railZ);
       stringer.rotation.z = slopeAngle;
@@ -313,14 +313,10 @@ export function buildMezzanine(
 
     group.add(stairGroup);
 
-    // Grand Staircase Colliders:
-    // Helper to convert |x| range [a, b] to signed [minX, maxX]
+    // Grand Staircase Colliders (strictly z >= 4.06 so z = 1.25..4.05 corridor is 100% clear!):
     const xRange = (a: number, b: number): { minX: number; maxX: number } =>
       side < 0 ? { minX: -b, maxX: -a } : { minX: a, maxX: b };
 
-    // 1. Front glass/stringer rail collider (z = 3.76..3.90):
-    //    - Lower/mid run |x| in [5.2, 8.95]: minY=0 blocks ground players clipping sideways onto mid-stairs
-    //    - High run |x| in [8.95, 11.2]: minY=1.95 guards stair climbers while keeping y<1.95 walkway clear to Arcade/Ruby
     const lowRailX = xRange(5.2, 8.95);
     const highRailX = xRange(8.95, 11.2);
     const fullRailX = xRange(5.2, 11.2);
@@ -329,8 +325,8 @@ export function buildMezzanine(
         id: `stair-${sideName}-front-rail-low`,
         minX: lowRailX.minX,
         maxX: lowRailX.maxX,
-        minZ: 3.76,
-        maxZ: 3.9,
+        minZ: 4.06,
+        maxZ: 4.18,
         minY: 0,
         maxY: 4.5,
         active: true,
@@ -339,8 +335,8 @@ export function buildMezzanine(
         id: `stair-${sideName}-front-rail-high`,
         minX: highRailX.minX,
         maxX: highRailX.maxX,
-        minZ: 3.76,
-        maxZ: 3.9,
+        minZ: 4.06,
+        maxZ: 4.18,
         minY: 1.95,
         maxY: 4.5,
         active: true,
@@ -349,7 +345,7 @@ export function buildMezzanine(
         id: `stair-${sideName}-back-rail`,
         minX: fullRailX.minX,
         maxX: fullRailX.maxX,
-        minZ: 5.7,
+        minZ: 5.74,
         maxZ: 5.86,
         minY: 0,
         maxY: 4.5,
@@ -357,8 +353,7 @@ export function buildMezzanine(
       }
     );
 
-    // 2. Stepped underside solid blockers under the low/mid treads (|x| in [6.6, 8.95]):
-    //    Blocks ground-floor players (footY=0 -> 0.35 < maxY) while letting stair climbers pass overhead cleanly!
+    // Stepped underside solid blockers under the low/mid treads (|x| in [6.6, 8.95], z in [4.13, 5.79]):
     const underSegs: Array<[number, number, number]> = [
       [6.6, 7.4, 0.65],
       [7.4, 8.2, 1.05],
@@ -371,8 +366,8 @@ export function buildMezzanine(
         id: `stair-${sideName}-underside-${u}`,
         minX: rx.minX,
         maxX: rx.maxX,
-        minZ: 3.84,
-        maxZ: 5.76,
+        minZ: 4.13,
+        maxZ: 5.79,
         minY: 0,
         maxY,
         active: true,

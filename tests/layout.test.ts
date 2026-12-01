@@ -83,9 +83,34 @@ describe('layout.ts — spatial geometry & acoustic zones', () => {
     expect(isOnDanceFloor(10, -2)).toBe(false); // VIP
   });
 
-  it('maintains non-overlapping room boundaries between Restrooms and Arcade', () => {
+  it('maintains non-overlapping room boundaries and an unobstructed 2.8m side-room corridor', () => {
     expect(LAYOUT.restrooms.maxZ).toBeLessThan(LAYOUT.arcade.minZ);
     expect(LAYOUT.backstage.maxZ).toBeLessThan(LAYOUT.ruby.minZ);
+
+    // Expanded side rooms (±25.0) fit inside expanded WORLD_BOUNDS (±25.4)
+    expect(LAYOUT.arcade.minX).toBe(-25.0);
+    expect(LAYOUT.ruby.maxX).toBe(25.0);
+    expect(WORLD_BOUNDS.minX).toBeLessThanOrEqual(-25.4);
+    expect(WORLD_BOUNDS.maxX).toBeGreaterThanOrEqual(25.4);
+
+    // Arcade & Ruby doors centered at z = 2.70, opening z = 1.85..3.55 (width 1.70m)
+    expect(LAYOUT.arcadeDoor.center.z).toBeCloseTo(2.7, 3);
+    expect(LAYOUT.rubyDoor.center.z).toBeCloseTo(2.7, 3);
+    expect(LAYOUT.arcadeDoor.minZ).toBeGreaterThan(LAYOUT.bar.maxZ);
+    expect(LAYOUT.rubyDoor.minZ).toBeGreaterThan(LAYOUT.vip.maxZ);
+
+    // Unobstructed >= 2.80m east-west corridor between Bar/VIP (maxZ=1.25) and Grand Stairs (minZ=4.10)
+    expect(LAYOUT.mezzanine.westStairs.minZ - LAYOUT.bar.maxZ).toBeGreaterThanOrEqual(2.8);
+    expect(LAYOUT.mezzanine.eastStairs.minZ - LAYOUT.vip.maxZ).toBeGreaterThanOrEqual(2.8);
+
+    // Zero overlap between side-room door openings (maxZ=3.55) and stair cutouts (minZ=4.05)
+    expect(LAYOUT.arcadeDoor.maxZ).toBeLessThan(LAYOUT.mezzanine.westCutout.minZ);
+    expect(LAYOUT.rubyDoor.maxZ).toBeLessThan(LAYOUT.mezzanine.eastCutout.minZ);
+  });
+
+  it('classifies expanded Arcade & Ruby outer foyers correctly in getAcousticZone', () => {
+    expect(getAcousticZone(-24.2, 2.7, 0)).toBe('arcade');
+    expect(getAcousticZone(24.2, 2.7, 0)).toBe('ruby');
   });
 
   it('keeps all club rooms inside WORLD_BOUNDS', () => {

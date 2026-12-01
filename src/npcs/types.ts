@@ -14,6 +14,29 @@ export interface BrawlEvent {
   message: string;
 }
 
+export interface ProvokeResult {
+  npcId: string;
+  npcName: string;
+  stage: 'disagreement' | 'brawl';
+  line: string;
+  isIndoor: boolean;
+}
+
+export interface PunchHitResult {
+  hit: boolean;
+  npcId: string | null;
+  npcName: string | null;
+  damage: number;
+  escalatedToBrawl: boolean;
+  isIndoor: boolean;
+}
+
+export interface IncomingNpcSwing {
+  attackerId: string;
+  attackerName: string;
+  damage: number;
+}
+
 export type DanceStyle =
   | 'deepGroove'
   | 'clubBounce'
@@ -51,6 +74,9 @@ export type NPCAction =
   | 'bouncer-wave'
   | 'bouncer-breakup'
   | 'brawl-fight'
+  | 'player-argue'
+  | 'player-brawl'
+  | 'ko-dazed'
   | 'dj-perform'
   | 'bartender-patrol'
   | 'bartender-wipe'
@@ -191,6 +217,24 @@ export interface NPCEntity {
   evadeDirX: number;
   evadeDirZ: number;
   lodAccumDt: number;
+  // Wave 2 Player Combat & Crowd Reaction state (zero-gore)
+  hitReactTimer: number;
+  combatWindupTimer: number;
+  combatSwingFollowTimer: number;
+  combatCooldownTimer: number;
+  koTimer: number;
+  crowdReactTimer: number;
+  crowdReactX: number;
+  crowdReactZ: number;
+  preCombatSaved: boolean;
+  preCombatRole: NPCRole;
+  preCombatAction: NPCAction;
+  preCombatHomeX: number;
+  preCombatHomeZ: number;
+  preCombatHomeYaw: number;
+  preCombatHomeFloorY: number;
+  preCombatZone: NPCZone;
+  preCombatCanYield: boolean;
 }
 
 export interface DynamicInteractableBinding {
@@ -314,6 +358,23 @@ export function createBaseEntity(
     | 'evadeDirX'
     | 'evadeDirZ'
     | 'lodAccumDt'
+    | 'hitReactTimer'
+    | 'combatWindupTimer'
+    | 'combatSwingFollowTimer'
+    | 'combatCooldownTimer'
+    | 'koTimer'
+    | 'crowdReactTimer'
+    | 'crowdReactX'
+    | 'crowdReactZ'
+    | 'preCombatSaved'
+    | 'preCombatRole'
+    | 'preCombatAction'
+    | 'preCombatHomeX'
+    | 'preCombatHomeZ'
+    | 'preCombatHomeYaw'
+    | 'preCombatHomeFloorY'
+    | 'preCombatZone'
+    | 'preCombatCanYield'
   > &
     Partial<
       Pick<
@@ -426,6 +487,23 @@ export function createBaseEntity(
     evadeDirX: 0,
     evadeDirZ: 0,
     lodAccumDt: 0,
+    hitReactTimer: 0,
+    combatWindupTimer: 0,
+    combatSwingFollowTimer: 0,
+    combatCooldownTimer: 1.0,
+    koTimer: 0,
+    crowdReactTimer: 0,
+    crowdReactX: 0,
+    crowdReactZ: 0,
+    preCombatSaved: false,
+    preCombatRole: partial.role,
+    preCombatAction: partial.action,
+    preCombatHomeX: partial.homeX,
+    preCombatHomeZ: partial.homeZ,
+    preCombatHomeYaw: partial.homeYaw,
+    preCombatHomeFloorY: partial.homeFloorY,
+    preCombatZone: resolvedZone,
+    preCombatCanYield: partial.canYield ?? defaultCanYield,
     ...partial,
   };
 }

@@ -101,6 +101,7 @@ export class ClubAudioEngine {
   private crowdGain: GainNode | null = null;
   private streetGain: GainNode | null = null;
   private trafficGain: GainNode | null = null;
+  private koRingGain: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private sfxReverbSend: GainNode | null = null;
   private sfxDelaySend: GainNode | null = null;
@@ -633,6 +634,27 @@ export class ClubAudioEngine {
       carSwellLfoB.start();
       this.continuousSources.push(trafficSrc, carSwellLfoA, carSwellLfoB);
 
+      // 8c. Subtle concussed KO / heavy-daze ear-ringing shimmer oscillator (muted unless koDazeLevel > 0)
+      const koRingOscA = ctx.createOscillator();
+      koRingOscA.type = 'sine';
+      koRingOscA.frequency.value = 2380;
+      const koRingOscB = ctx.createOscillator();
+      koRingOscB.type = 'sine';
+      koRingOscB.frequency.value = 3570;
+      const koRingSubMix = ctx.createGain();
+      koRingSubMix.gain.value = 0.28;
+      const koRingGain = ctx.createGain();
+      koRingGain.gain.value = 0.0;
+
+      koRingOscA.connect(koRingGain);
+      koRingOscB.connect(koRingSubMix);
+      koRingSubMix.connect(koRingGain);
+      koRingGain.connect(masterBus);
+      koRingOscA.start();
+      koRingOscB.start();
+      this.koRingGain = koRingGain;
+      this.continuousSources.push(koRingOscA, koRingOscB);
+
       // 9. Start lookahead sequencer synced seamlessly to fallback clock
       this.currentStep = Math.floor(this.fallbackStepFloat) % TOTAL_STEPS;
       this.nextStepTime = ctx.currentTime + 0.05;
@@ -950,7 +972,8 @@ export class ClubAudioEngine {
     restroomsDoorOpenness: number = 0,
     intoxication: number = 0,
     arcadeDoorOpenness: number = 0,
-    rubyDoorOpenness: number = 0
+    rubyDoorOpenness: number = 0,
+    koDazeLevel: number = 0
   ): AudioReactiveState {
     const safeDt = dt >= 0 && dt < 0.25 ? dt : 0.016;
     const track = TRACKS[this.state.trackIndex];
@@ -1157,6 +1180,7 @@ export class ClubAudioEngine {
         rubyLayerGain: this.rubyLayerGain,
         rubyVaultFilter: this.rubyVaultFilter,
         rubyPanner: this.rubyPanner,
+        koRingGain: this.koRingGain,
       };
       this.acoustics.update(
         nodes,
@@ -1172,7 +1196,8 @@ export class ClubAudioEngine {
           rubyOpen: clamp01(rubyDoorOpenness),
         },
         clamp01(intoxication),
-        zone
+        zone,
+        clamp01(koDazeLevel)
       );
     }
 

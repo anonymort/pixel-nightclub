@@ -5,10 +5,10 @@ export const MEZZANINE_Y = 3.2;
 export const PLAYER_SPAWN = { x: 0, y: 1.68, z: 14.8 } as const;
 
 export const WORLD_BOUNDS = {
-  minX: -23.2,
-  maxX: 23.2,
+  minX: -25.4,
+  maxX: 25.4,
   minZ: -17.0,
-  maxZ: 28.2,
+  maxZ: 28.4,
 } as const;
 
 export const LAYOUT = {
@@ -90,30 +90,46 @@ export const LAYOUT = {
     minX: -13.5,
     maxX: -7.5,
     minZ: -6,
-    maxZ: 4.5,
+    maxZ: 1.25,
     counterFrontX: -8.8,
   },
   vip: {
     minX: 7.5,
     maxX: 13.5,
     minZ: -6,
-    maxZ: 3.52,
+    maxZ: 1.25,
     elevation: 0.35,
     gate: { x: 7.5, y: 0, z: 0.5 },
+  },
+  arcadeDoor: {
+    x: -14.0,
+    minZ: 1.85,
+    maxZ: 3.55,
+    width: 1.7,
+    height: 2.6,
+    center: { x: -14.0, y: 0, z: 2.7 },
+  },
+  rubyDoor: {
+    x: 14.0,
+    minZ: 1.85,
+    maxZ: 3.55,
+    width: 1.7,
+    height: 2.6,
+    center: { x: 14.0, y: 0, z: 2.7 },
   },
   mezzanine: {
     y: MEZZANINE_Y,
     westStairs: {
       minX: -11.2,
       maxX: -5.2,
-      minZ: 3.8,
-      maxZ: 5.8,
+      minZ: 4.1,
+      maxZ: 5.82,
     },
     eastStairs: {
       minX: 5.2,
       maxX: 11.2,
-      minZ: 3.8,
-      maxZ: 5.8,
+      minZ: 4.1,
+      maxZ: 5.82,
     },
     southOverlook: {
       minX: -13.8,
@@ -124,13 +140,13 @@ export const LAYOUT = {
     westCutout: {
       minX: -11.1,
       maxX: -4.9,
-      minZ: 3.8,
+      minZ: 4.05,
       maxZ: 5.9,
     },
     eastCutout: {
       minX: 4.9,
       maxX: 11.1,
-      minZ: 3.8,
+      minZ: 4.05,
       maxZ: 5.9,
     },
     westGallery: {
@@ -161,7 +177,7 @@ export const LAYOUT = {
     ceiling: 3.4,
   },
   arcade: {
-    minX: -23.0,
+    minX: -25.0,
     maxX: -14.0,
     minZ: -6.8,
     maxZ: 5.6,
@@ -169,7 +185,7 @@ export const LAYOUT = {
   },
   ruby: {
     minX: 14.0,
-    maxX: 23.0,
+    maxX: 25.0,
     minZ: -6.8,
     maxZ: 5.6,
     ceiling: 3.5,

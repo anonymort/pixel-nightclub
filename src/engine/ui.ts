@@ -6,6 +6,7 @@ import type {
   IntoxicationState,
   MilestoneId,
   NightStats,
+  PlayerCombatState,
   PlayerLoadout,
 } from '../types';
 import type { PaparazziSnapshot } from './paparazzi';
@@ -27,11 +28,13 @@ export interface UICallbacks {
   onCloseArcade: (finalScore: number, highScore: number) => void;
   onArcadeHitSfx: () => void;
   onPlayAgain: () => void;
+  onShakeOffKo: () => void;
   onTouchMove: (x: number, y: number) => void;
   onTouchLook: (dx: number, dy: number) => void;
   onTouchInteract: () => void;
   onTouchSip: () => void;
   onTouchDance: () => void;
+  onTouchPunch: () => void;
   onTouchPause: () => void;
 }
 
@@ -163,6 +166,18 @@ export class ClubUI {
   private readonly arcadeFeedbackEl: HTMLElement;
   private readonly arcadeHitBtnEl: HTMLButtonElement;
   private readonly arcadeReplayBtnEl: HTMLButtonElement;
+  private readonly combatHudEl: HTMLElement;
+  private readonly combatStageEl: HTMLElement;
+  private readonly combatBlockBadgeEl: HTMLElement;
+  private readonly combatPlayerFillEl: HTMLElement;
+  private readonly combatPlayerValEl: HTMLElement;
+  private readonly combatOppNameEl: HTMLElement;
+  private readonly combatOppFillEl: HTMLElement;
+  private readonly combatOppValEl: HTMLElement;
+  private readonly koModalEl: HTMLElement;
+  private readonly koImgEl: HTMLImageElement;
+  private readonly koSummaryEl: HTMLElement;
+  private readonly koSaveEl: HTMLAnchorElement;
   private readonly touchControlsEl: HTMLElement;
 
   private readonly callbacks: UICallbacks;
@@ -289,6 +304,39 @@ export class ClubUI {
 
         <div class="vp-toast-stack" id="vp-toast-stack" role="status" aria-live="polite"></div>
 
+        <div class="vp-combat-hud" id="vp-combat-hud" aria-live="polite">
+          <div class="vp-combat-head">
+            <span class="vp-combat-stage" id="vp-combat-stage">STREET BRAWL</span>
+            <span class="vp-combat-guard" id="vp-combat-guard">GUARDING</span>
+          </div>
+          <div class="vp-combat-bars">
+            <div class="vp-combat-side">
+              <div class="vp-combat-row">
+                <span>YOUR COMPOSURE</span>
+                <span id="vp-combat-player-val">100</span>
+              </div>
+              <div class="vp-combat-track">
+                <div class="vp-combat-fill player" id="vp-combat-player-fill" style="width: 100%"></div>
+              </div>
+            </div>
+            <div class="vp-combat-vs">VS</div>
+            <div class="vp-combat-side">
+              <div class="vp-combat-row">
+                <span id="vp-combat-opp-name">OPPONENT</span>
+                <span id="vp-combat-opp-val">100</span>
+              </div>
+              <div class="vp-combat-track">
+                <div class="vp-combat-fill opp" id="vp-combat-opp-fill" style="width: 100%"></div>
+              </div>
+            </div>
+          </div>
+          <div class="vp-combat-hints">
+            <span><kbd class="vp-key">C</kbd> Punch</span>
+            <span><kbd class="vp-key">SPACE</kbd> Hold Block</span>
+            <span><kbd class="vp-key">X</kbd> Argue</span>
+          </div>
+        </div>
+
         <div class="vp-quick-hints">
           <span><kbd class="vp-key">TAB</kbd> Map</span>
           <span><kbd class="vp-key">V</kbd> Dance</span>
@@ -330,6 +378,7 @@ export class ClubUI {
           <div class="vp-touch-look" id="vp-touch-look">LOOK</div>
           <div class="vp-touch-actions">
             <button type="button" class="vp-touch-btn primary" id="vp-touch-interact">E</button>
+            <button type="button" class="vp-touch-btn" id="vp-touch-punch">HIT</button>
             <button type="button" class="vp-touch-btn" id="vp-touch-sip">SIP</button>
             <button type="button" class="vp-touch-btn" id="vp-touch-dance">V</button>
             <button type="button" class="vp-touch-btn" id="vp-touch-map">MAP</button>
@@ -381,6 +430,29 @@ export class ClubUI {
         </div>
       </div>
 
+      <div class="vp-ko-modal" id="vp-ko-modal" role="dialog" aria-modal="true" aria-labelledby="vp-ko-title">
+        <div class="vp-ko-card">
+          <div class="vp-ko-badge">KNOCKED OUT COLD · SEEING NEON STARS</div>
+          <h2 class="vp-ko-title" id="vp-ko-title">LIGHTS OUT</h2>
+          <div class="vp-gameover-thumb-wrap">
+            <img id="vp-ko-img" class="vp-gameover-thumb" alt="Knockout Polaroid Snapshot" />
+          </div>
+          <div class="vp-gameover-summary" id="vp-ko-summary">
+            Knocked dizzy outside Velvet Pulse.
+          </div>
+          <p class="vp-gameover-quote">
+            The neon street spins around you. Take a breather and shake off the stars, or start a fresh night.
+          </p>
+          <div class="vp-paparazzi-actions">
+            <a class="vp-pause-btn" id="vp-ko-save" download="velvet-pulse-ko.png" href="#">
+              Save Polaroid
+            </a>
+            <button type="button" class="vp-enter-btn vp-play-again-btn" id="vp-ko-shake-btn">Shake It Off</button>
+            <button type="button" class="vp-pause-btn" id="vp-ko-restart-btn">Play Again</button>
+          </div>
+        </div>
+      </div>
+
       <div class="vp-map-modal" id="vp-map-modal" role="dialog" aria-modal="true" aria-labelledby="vp-map-title">
         <div class="vp-map-card">
           <div class="vp-map-head">
@@ -391,11 +463,11 @@ export class ClubUI {
             <span class="vp-map-floor-badge" id="vp-map-floor-label">LEVEL 1</span>
           </div>
           <div class="vp-map-body">
-            <svg class="vp-map-svg" viewBox="-25 -18 50 48" aria-label="Club architectural map">
+            <svg class="vp-map-svg" viewBox="-26.5 -18 53 48" aria-label="Club architectural map">
               <!-- Exterior street & sidewalks -->
-              <rect x="-24" y="10" width="48" height="18.5" rx="1" fill="#0d0e1a" stroke="#2c3152" stroke-width="0.35" />
-              <line x1="-24" y1="16" x2="24" y2="16" stroke="#3b426b" stroke-width="0.25" stroke-dasharray="1.2 0.8" />
-              <line x1="-24" y1="25.5" x2="24" y2="25.5" stroke="#3b426b" stroke-width="0.25" />
+              <rect x="-25.5" y="10" width="51" height="18.5" rx="1" fill="#0d0e1a" stroke="#2c3152" stroke-width="0.35" />
+              <line x1="-25.5" y1="16" x2="25.5" y2="16" stroke="#3b426b" stroke-width="0.25" stroke-dasharray="1.2 0.8" />
+              <line x1="-25.5" y1="25.5" x2="25.5" y2="25.5" stroke="#3b426b" stroke-width="0.25" />
               <text x="0" y="21.5" text-anchor="middle" fill="#6f78a8" font-size="1.7" font-family="Orbitron, sans-serif">BOULEVARD</text>
               <text x="-9" y="27.6" text-anchor="middle" fill="#ff9f43" font-size="1.35">RAMEN</text>
               <text x="9" y="27.6" text-anchor="middle" fill="#a855f7" font-size="1.35">VINYL</text>
@@ -409,28 +481,33 @@ export class ClubUI {
               <!-- DJ Stage -->
               <rect x="-5.5" y="-15.5" width="11" height="6" fill="rgba(0,229,255,0.16)" stroke="#00e5ff" stroke-width="0.25" />
               <text x="0" y="-12" text-anchor="middle" fill="#00e5ff" font-size="1.5" font-family="Orbitron, sans-serif">DJ STAGE</text>
-              <!-- Main Bar & VIP -->
-              <rect x="-13.5" y="-6" width="5.5" height="10" fill="rgba(157,78,221,0.18)" stroke="#9d4edd" stroke-width="0.25" />
-              <text x="-10.8" y="-0.8" text-anchor="middle" fill="#e9d5ff" font-size="1.35">BAR</text>
-              <rect x="7.5" y="-6" width="6" height="9.5" fill="rgba(255,200,61,0.16)" stroke="#ffc83d" stroke-width="0.25" />
-              <text x="10.5" y="-0.8" text-anchor="middle" fill="#ffe599" font-size="1.35">VIP</text>
+              <!-- Main Bar & VIP (trimmed north of z = 1.25 for open east-west corridor) -->
+              <rect x="-13.5" y="-6" width="5.5" height="7.25" fill="rgba(157,78,221,0.18)" stroke="#9d4edd" stroke-width="0.25" />
+              <text x="-10.8" y="-2.0" text-anchor="middle" fill="#e9d5ff" font-size="1.35">BAR</text>
+              <rect x="7.5" y="-6" width="6" height="7.25" fill="rgba(255,200,61,0.16)" stroke="#ffc83d" stroke-width="0.25" />
+              <text x="10.5" y="-2.0" text-anchor="middle" fill="#ffe599" font-size="1.35">VIP</text>
+              <!-- Wide East-West Side-Room Corridor (z = 1.25..4.05) -->
+              <rect x="-13.8" y="1.4" width="27.6" height="2.6" fill="rgba(0,229,255,0.06)" />
+              <!-- Doorway markers at z = 2.70 -->
+              <line x1="-14" y1="1.85" x2="-14" y2="3.55" stroke="#2dd4bf" stroke-width="0.7" />
+              <line x1="14" y1="1.85" x2="14" y2="3.55" stroke="#fb7185" stroke-width="0.7" />
               <!-- Vestibule -->
               <rect x="-4" y="6" width="8" height="4" fill="#101a2e" stroke="#00e5ff" stroke-width="0.35" />
               <text x="0" y="8.4" text-anchor="middle" fill="#cffafe" font-size="1.2">COAT</text>
 
-              <!-- Arcade Lounge -->
-              <rect x="-23" y="-6.8" width="9" height="12.4" rx="0.4" fill="#0d2226" stroke="#2dd4bf" stroke-width="0.38" />
-              <text x="-18.5" y="-0.4" text-anchor="middle" fill="#99f6e4" font-size="1.45" font-family="Orbitron, sans-serif">ARCADE</text>
-              <text x="-18.5" y="1.7" text-anchor="middle" fill="#5eead4" font-size="1.1">&amp; BOOTH</text>
+              <!-- Expanded Arcade Lounge (x = -25..-14) -->
+              <rect x="-25" y="-6.8" width="11" height="12.4" rx="0.4" fill="#0d2226" stroke="#2dd4bf" stroke-width="0.38" />
+              <text x="-19.5" y="-0.4" text-anchor="middle" fill="#99f6e4" font-size="1.45" font-family="Orbitron, sans-serif">ARCADE</text>
+              <text x="-19.5" y="1.7" text-anchor="middle" fill="#5eead4" font-size="1.1">&amp; BOOTH</text>
 
               <!-- Restrooms -->
               <rect x="-21" y="-14.5" width="7" height="7.4" rx="0.4" fill="#1c1926" stroke="#f59e0b" stroke-width="0.35" />
               <text x="-17.5" y="-10.4" text-anchor="middle" fill="#fde68a" font-size="1.25">RESTROOMS</text>
 
-              <!-- Ruby Room -->
-              <rect x="14" y="-6.8" width="9" height="12.4" rx="0.4" fill="#2a0b18" stroke="#fb7185" stroke-width="0.38" />
-              <text x="18.5" y="-0.4" text-anchor="middle" fill="#fecdd3" font-size="1.45" font-family="Orbitron, sans-serif">RUBY</text>
-              <text x="18.5" y="1.7" text-anchor="middle" fill="#fda4af" font-size="1.1">ROOM</text>
+              <!-- Expanded Ruby Room (x = 14..25) -->
+              <rect x="14" y="-6.8" width="11" height="12.4" rx="0.4" fill="#2a0b18" stroke="#fb7185" stroke-width="0.38" />
+              <text x="19.5" y="-0.4" text-anchor="middle" fill="#fecdd3" font-size="1.45" font-family="Orbitron, sans-serif">RUBY</text>
+              <text x="19.5" y="1.7" text-anchor="middle" fill="#fda4af" font-size="1.1">ROOM</text>
 
               <!-- Backstage -->
               <rect x="14" y="-16.5" width="8" height="9" rx="0.4" fill="#1b1526" stroke="#a855f7" stroke-width="0.35" />
@@ -438,7 +515,7 @@ export class ClubUI {
 
               <!-- Level 2 Mezzanine dashed outline -->
               <path d="M -13.8 5.8 L 13.8 5.8 L 13.8 -7.5 L 8.4 -7.5 L 8.4 1.8 L -8.4 1.8 L -8.4 -7.5 L -13.8 -7.5 Z" fill="none" stroke="#ffc83d" stroke-width="0.28" stroke-dasharray="0.9 0.7" opacity="0.72" />
-              <text x="0" y="4.3" text-anchor="middle" fill="#ffe599" font-size="1.15">L2 SKY LOUNGE &amp; DMX</text>
+              <text x="0" y="5.1" text-anchor="middle" fill="#ffe599" font-size="1.1">L2 SKY LOUNGE &amp; STAIRS</text>
 
               <!-- Live Player Marker -->
               <g id="vp-map-player-dot" transform="translate(0, 14.8)">
@@ -570,6 +647,18 @@ export class ClubUI {
     this.arcadeFeedbackEl = this.root.querySelector('#vp-arcade-feedback')!;
     this.arcadeHitBtnEl = this.root.querySelector('#vp-arcade-hit-btn')!;
     this.arcadeReplayBtnEl = this.root.querySelector('#vp-arcade-replay-btn')!;
+    this.combatHudEl = this.root.querySelector('#vp-combat-hud')!;
+    this.combatStageEl = this.root.querySelector('#vp-combat-stage')!;
+    this.combatBlockBadgeEl = this.root.querySelector('#vp-combat-guard')!;
+    this.combatPlayerFillEl = this.root.querySelector('#vp-combat-player-fill')!;
+    this.combatPlayerValEl = this.root.querySelector('#vp-combat-player-val')!;
+    this.combatOppNameEl = this.root.querySelector('#vp-combat-opp-name')!;
+    this.combatOppFillEl = this.root.querySelector('#vp-combat-opp-fill')!;
+    this.combatOppValEl = this.root.querySelector('#vp-combat-opp-val')!;
+    this.koModalEl = this.root.querySelector('#vp-ko-modal')!;
+    this.koImgEl = this.root.querySelector('#vp-ko-img')!;
+    this.koSummaryEl = this.root.querySelector('#vp-ko-summary')!;
+    this.koSaveEl = this.root.querySelector('#vp-ko-save')!;
     this.touchControlsEl = this.root.querySelector('#vp-touch-controls')!;
 
     this.root.querySelectorAll('#vp-eq .vp-eq-bar').forEach((el) => {
@@ -674,6 +763,18 @@ export class ClubUI {
     const playAgainBtn = this.root.querySelector('#vp-play-again-btn') as HTMLButtonElement;
     playAgainBtn.addEventListener('click', () => {
       this.hideGameOver();
+      callbacks.onPlayAgain();
+    });
+
+    const koShakeBtn = this.root.querySelector('#vp-ko-shake-btn') as HTMLButtonElement;
+    koShakeBtn.addEventListener('click', () => {
+      this.hideKoModal();
+      callbacks.onShakeOffKo();
+    });
+
+    const koRestartBtn = this.root.querySelector('#vp-ko-restart-btn') as HTMLButtonElement;
+    koRestartBtn.addEventListener('click', () => {
+      this.hideKoModal();
       callbacks.onPlayAgain();
     });
 
@@ -791,6 +892,9 @@ export class ClubUI {
     this.root.querySelector('#vp-touch-interact')?.addEventListener('click', () => {
       this.callbacks.onTouchInteract();
     });
+    this.root.querySelector('#vp-touch-punch')?.addEventListener('click', () => {
+      this.callbacks.onTouchPunch();
+    });
     this.root.querySelector('#vp-touch-sip')?.addEventListener('click', () => {
       this.callbacks.onTouchSip();
     });
@@ -905,13 +1009,60 @@ export class ClubUI {
   }
 
   updateMapPlayer(x: number, z: number, floorY: number): void {
-    const clampedX = Math.max(-23.5, Math.min(23.5, x));
-    const clampedZ = Math.max(-16.8, Math.min(28, z));
+    const clampedX = Math.max(-25.4, Math.min(25.4, x));
+    const clampedZ = Math.max(-16.8, Math.min(28.4, z));
     this.mapPlayerDotEl.setAttribute(
       'transform',
       `translate(${clampedX.toFixed(2)}, ${clampedZ.toFixed(2)})`
     );
     this.mapFloorLabelEl.textContent = floorY >= 2.2 ? 'LEVEL 2 · SKY LOUNGE' : 'LEVEL 1 · GROUND';
+  }
+
+  // ---------- BRAWL COMPOSURE HUD & KO MODAL (STRICTLY ZERO GORE) ----------
+  updateCombatHUD(combat: PlayerCombatState, isIndoors: boolean): void {
+    const show =
+      combat.active && (combat.stage === 'disagreement' || combat.stage === 'brawl');
+    this.combatHudEl.classList.toggle('visible', show);
+    this.hudEl.classList.toggle('has-combat-hud', show);
+    if (!show) return;
+
+    if (combat.stage === 'disagreement') {
+      this.combatStageEl.textContent = 'HEATED ARGUMENT · [X] ESCALATE';
+    } else if (isIndoors) {
+      this.combatStageEl.textContent = `CLUB BRAWL · SECURITY WARNING (${combat.indoorPunchesThrown}/3)`;
+    } else {
+      this.combatStageEl.textContent = 'STREET BRAWL · FIGHT TO KO';
+    }
+    this.combatHudEl.classList.toggle('brawl', combat.stage === 'brawl');
+    this.combatBlockBadgeEl.classList.toggle('active', combat.isBlocking);
+
+    const pVal = Math.max(0, Math.min(100, Math.round(combat.playerComposure)));
+    const oVal = Math.max(0, Math.min(100, Math.round(combat.opponentComposure)));
+    this.combatPlayerValEl.textContent = String(pVal);
+    this.combatPlayerFillEl.style.width = `${pVal}%`;
+    this.combatOppNameEl.textContent = (combat.opponentName ?? 'RIVAL').toUpperCase();
+    this.combatOppValEl.textContent = String(oVal);
+    this.combatOppFillEl.style.width = `${oVal}%`;
+  }
+
+  showKoModal(snapshot: PaparazziSnapshot, opponentName: string | null): void {
+    this.setPauseVisible(false);
+    this.setMapOpen(false);
+    this.setInteractPrompt(null);
+    this.koImgEl.src = snapshot.dataUrl;
+    this.koSaveEl.href = snapshot.dataUrl;
+    this.koSummaryEl.textContent = opponentName
+      ? `Knocked dizzy by ${opponentName} outside Velvet Pulse.`
+      : 'Knocked out cold on the Velvet Pulse pavement.';
+    this.koModalEl.classList.add('visible');
+  }
+
+  hideKoModal(): void {
+    this.koModalEl.classList.remove('visible');
+  }
+
+  isKoModalOpen(): boolean {
+    return this.koModalEl.classList.contains('visible');
   }
 
   // ---------- 5-BEAT NEON ARCADE RHYTHM MINI-GAME ----------
@@ -1291,6 +1442,7 @@ export class ClubUI {
       this.isPauseVisible() ||
       this.isPaparazziOpen() ||
       this.isGameOverOpen() ||
+      this.isKoModalOpen() ||
       this.isMapOpen() ||
       this.isArcadeOpen()
     );

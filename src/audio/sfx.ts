@@ -925,6 +925,21 @@ export function playNamedSfx(r: SfxRoutingContext, sfx: SfxId): void {
     case 'cue':
       playCuePadFx(r, Math.floor(Math.random() * 4));
       break;
+    case 'argue':
+      playArgueSfx(r);
+      break;
+    case 'punch':
+      playPunchSfx(r);
+      break;
+    case 'block':
+      playBlockSfx(r);
+      break;
+    case 'hit-stagger':
+      playHitStaggerSfx(r);
+      break;
+    case 'ko-bell':
+      playKoBellSfx(r);
+      break;
   }
 }
 
@@ -1519,4 +1534,289 @@ function playCabDepartureSfx(r: SfxRoutingContext): void {
   disconnectOnEnd(eng, [eng, engLp, engGain]);
   eng.start(now + 0.25);
   eng.stop(now + 1.2);
+}
+
+function playArgueSfx(r: SfxRoutingContext): void {
+  const { ctx, sfxBus: bus, sfxReverbSend, whiteNoiseBuffer } = r;
+  const now = ctx.currentTime;
+
+  // Snappy zero-gore confrontation sting: animated two-syllable formant banter + sharp snap
+  const syllables = [
+    { start: 0.0, dur: 0.095, f0: 235, f1: 315, formant: 860 },
+    { start: 0.115, dur: 0.125, f0: 305, f1: 210, formant: 1120 },
+  ];
+  for (let i = 0; i < syllables.length; i++) {
+    const s = syllables[i];
+    const t0 = now + s.start;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(s.f0, t0);
+    osc.frequency.exponentialRampToValueAtTime(s.f1, t0 + s.dur);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(s.formant, t0);
+    bp.Q.value = 3.4;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0008, t0);
+    g.gain.linearRampToValueAtTime(0.18, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0006, t0 + s.dur);
+
+    osc.connect(bp);
+    bp.connect(g);
+    g.connect(bus);
+    if (sfxReverbSend) g.connect(sfxReverbSend);
+    disconnectOnEnd(osc, [osc, bp, g]);
+    osc.start(t0);
+    osc.stop(t0 + s.dur + 0.02);
+  }
+
+  // Crisp finger-snap / tension cue accent
+  if (whiteNoiseBuffer) {
+    const snap = ctx.createBufferSource();
+    snap.buffer = whiteNoiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2450, now + 0.02);
+    bp.Q.value = 2.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0008, now + 0.02);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.024);
+    g.gain.exponentialRampToValueAtTime(0.0006, now + 0.055);
+    snap.connect(bp);
+    bp.connect(g);
+    g.connect(bus);
+    disconnectOnEnd(snap, [snap, bp, g]);
+    snap.start(now + 0.02, Math.random() * 0.5, 0.045);
+  }
+}
+
+function playPunchSfx(r: SfxRoutingContext): void {
+  const { ctx, sfxBus: bus, sfxDriveBus, sfxReverbSend, whiteNoiseBuffer } = r;
+  const now = ctx.currentTime;
+
+  // 1. Crisp aerodynamic fist swing whoosh
+  if (whiteNoiseBuffer) {
+    const whoosh = ctx.createBufferSource();
+    whoosh.buffer = whiteNoiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(340, now);
+    bp.frequency.exponentialRampToValueAtTime(1920, now + 0.068);
+    bp.frequency.exponentialRampToValueAtTime(520, now + 0.13);
+    bp.Q.value = 1.65;
+
+    const wGain = ctx.createGain();
+    wGain.gain.setValueAtTime(0.0008, now);
+    wGain.gain.linearRampToValueAtTime(0.24, now + 0.028);
+    wGain.gain.exponentialRampToValueAtTime(0.0006, now + 0.14);
+
+    whoosh.connect(bp);
+    bp.connect(wGain);
+    wGain.connect(bus);
+    disconnectOnEnd(whoosh, [whoosh, bp, wGain]);
+    whoosh.start(now, Math.random() * 0.6, 0.15);
+  }
+
+  // 2. Kinetic zero-gore arcade bass impact thud (+28ms)
+  const hitT = now + 0.028;
+  const thud = ctx.createOscillator();
+  thud.type = 'sine';
+  thud.frequency.setValueAtTime(164, hitT);
+  thud.frequency.exponentialRampToValueAtTime(42, hitT + 0.12);
+
+  const thudGain = ctx.createGain();
+  thudGain.gain.setValueAtTime(0.001, hitT);
+  thudGain.gain.linearRampToValueAtTime(0.56, hitT + 0.005);
+  thudGain.gain.exponentialRampToValueAtTime(0.0008, hitT + 0.16);
+
+  thud.connect(thudGain);
+  thudGain.connect(sfxDriveBus ?? bus);
+  disconnectOnEnd(thud, [thud, thudGain]);
+  thud.start(hitT);
+  thud.stop(hitT + 0.18);
+
+  // 3. Snappy leather/arcade slap transient
+  const slap = ctx.createOscillator();
+  slap.type = 'triangle';
+  slap.frequency.setValueAtTime(980, hitT);
+  slap.frequency.exponentialRampToValueAtTime(240, hitT + 0.036);
+  const slapGain = ctx.createGain();
+  slapGain.gain.setValueAtTime(0.001, hitT);
+  slapGain.gain.linearRampToValueAtTime(0.26, hitT + 0.003);
+  slapGain.gain.exponentialRampToValueAtTime(0.0008, hitT + 0.045);
+  slap.connect(slapGain);
+  slapGain.connect(bus);
+  if (sfxReverbSend) slapGain.connect(sfxReverbSend);
+  disconnectOnEnd(slap, [slap, slapGain]);
+  slap.start(hitT);
+  slap.stop(hitT + 0.055);
+}
+
+function playBlockSfx(r: SfxRoutingContext): void {
+  const { ctx, sfxBus: bus, whiteNoiseBuffer } = r;
+  const now = ctx.currentTime;
+
+  // Tight muffled forearm guard absorb thump
+  const guardOsc = ctx.createOscillator();
+  guardOsc.type = 'triangle';
+  guardOsc.frequency.setValueAtTime(132, now);
+  guardOsc.frequency.exponentialRampToValueAtTime(58, now + 0.068);
+
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(420, now);
+
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.001, now);
+  g.gain.linearRampToValueAtTime(0.42, now + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0008, now + 0.085);
+
+  guardOsc.connect(lp);
+  lp.connect(g);
+  g.connect(bus);
+  disconnectOnEnd(guardOsc, [guardOsc, lp, g]);
+  guardOsc.start(now);
+  guardOsc.stop(now + 0.095);
+
+  // Brief muted jacket/leather cushion pat
+  if (whiteNoiseBuffer) {
+    const pat = ctx.createBufferSource();
+    pat.buffer = whiteNoiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(640, now);
+    bp.Q.value = 1.4;
+    const pGain = ctx.createGain();
+    pGain.gain.setValueAtTime(0.0008, now);
+    pGain.gain.linearRampToValueAtTime(0.18, now + 0.004);
+    pGain.gain.exponentialRampToValueAtTime(0.0006, now + 0.048);
+    pat.connect(bp);
+    bp.connect(pGain);
+    pGain.connect(bus);
+    disconnectOnEnd(pat, [pat, bp, pGain]);
+    pat.start(now, Math.random() * 0.7, 0.055);
+  }
+}
+
+function playHitStaggerSfx(r: SfxRoutingContext): void {
+  const { ctx, sfxBus: bus, sfxReverbSend, pinkNoiseBuffer } = r;
+  const now = ctx.currentTime;
+
+  // Dizzy kinetic arcade pitch-wobble stagger
+  const dur = 0.34;
+  const osc = ctx.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(360, now);
+  osc.frequency.exponentialRampToValueAtTime(145, now + dur);
+
+  const wobble = ctx.createOscillator();
+  wobble.type = 'sine';
+  wobble.frequency.setValueAtTime(18, now);
+  const wobbleDepth = ctx.createGain();
+  wobbleDepth.gain.value = 34;
+  wobble.connect(wobbleDepth);
+  wobbleDepth.connect(osc.frequency);
+
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0008, now);
+  g.gain.linearRampToValueAtTime(0.22, now + 0.014);
+  g.gain.exponentialRampToValueAtTime(0.0006, now + dur);
+
+  osc.connect(g);
+  g.connect(bus);
+  if (sfxReverbSend) g.connect(sfxReverbSend);
+  disconnectOnEnd(osc, [osc, wobble, wobbleDepth, g]);
+  osc.start(now);
+  wobble.start(now);
+  osc.stop(now + dur + 0.02);
+  wobble.stop(now + dur + 0.02);
+
+  // Brief breathy stagger air whoosh
+  if (pinkNoiseBuffer) {
+    const oof = ctx.createBufferSource();
+    oof.buffer = pinkNoiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520, now);
+    bp.frequency.exponentialRampToValueAtTime(240, now + 0.16);
+    bp.Q.value = 2.0;
+    const oGain = ctx.createGain();
+    oGain.gain.setValueAtTime(0.0008, now);
+    oGain.gain.linearRampToValueAtTime(0.18, now + 0.015);
+    oGain.gain.exponentialRampToValueAtTime(0.0006, now + 0.18);
+    oof.connect(bp);
+    bp.connect(oGain);
+    oGain.connect(bus);
+    disconnectOnEnd(oof, [oof, bp, oGain]);
+    oof.start(now, Math.random() * 1.0, 0.2);
+  }
+}
+
+function playKoBellSfx(r: SfxRoutingContext): void {
+  const { ctx, sfxBus: bus, sfxReverbSend, sfxDelaySend } = r;
+  const now = ctx.currentTime;
+
+  // 1. Classic boxing-ring triple brass bell ("DING-DING-DING!")
+  const strikes = [0.0, 0.165, 0.33];
+  const bellPartials = [
+    { freq: 1046.5, amp: 0.18, decay: 1.15 },
+    { freq: 2098.0, amp: 0.11, decay: 0.72 },
+    { freq: 3156.0, amp: 0.065, decay: 0.42 },
+    { freq: 4412.0, amp: 0.036, decay: 0.22 },
+  ];
+
+  for (let s = 0; s < strikes.length; s++) {
+    const t = now + strikes[s];
+    const scale = s === 2 ? 1.1 : 0.92;
+    for (let p = 0; p < bellPartials.length; p++) {
+      const part = bellPartials[p];
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(part.freq, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0006, t);
+      g.gain.linearRampToValueAtTime(part.amp * scale, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + part.decay);
+      osc.connect(g);
+      g.connect(bus);
+      if (sfxReverbSend && p < 2) g.connect(sfxReverbSend);
+      disconnectOnEnd(osc, [osc, g]);
+      osc.start(t);
+      osc.stop(t + part.decay + 0.03);
+    }
+  }
+
+  // 2. Shimmering dizzy orbiting-stars celesta chord arpeggio
+  const starNotes = [76, 80, 83, 87, 91, 95]; // E5 -> B6 dreamy augmented/maj7 twinkle
+  for (let i = 0; i < starNotes.length; i++) {
+    const t = now + 0.22 + i * 0.075;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(midiToHz(starNotes[i]), t);
+
+    const vib = ctx.createOscillator();
+    vib.type = 'sine';
+    vib.frequency.setValueAtTime(6.5, t);
+    const vibDepth = ctx.createGain();
+    vibDepth.gain.value = 14;
+    vib.connect(vibDepth);
+    vibDepth.connect(osc.frequency);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0005, t);
+    g.gain.linearRampToValueAtTime(0.068, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 0.72);
+
+    osc.connect(g);
+    g.connect(bus);
+    if (sfxDelaySend) g.connect(sfxDelaySend);
+    if (sfxReverbSend) g.connect(sfxReverbSend);
+    disconnectOnEnd(osc, [osc, vib, vibDepth, g]);
+    osc.start(t);
+    vib.start(t);
+    osc.stop(t + 0.75);
+    vib.stop(t + 0.75);
+  }
 }

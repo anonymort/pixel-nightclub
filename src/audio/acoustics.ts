@@ -14,10 +14,10 @@ const BACKSTAGE_DOOR_Z = -10.5;
 const RESTROOMS_DOOR_X = -14.0;
 const RESTROOMS_DOOR_Z = -10.5;
 const ARCADE_DOOR_X = -14.0;
-const ARCADE_DOOR_Z = 4.6;
+const ARCADE_DOOR_Z = 2.7;
 const RUBY_DOOR_X = 14.0;
-const RUBY_DOOR_Z = 4.6;
-const RUBY_BOOTH_X = 18.5;
+const RUBY_DOOR_Z = 2.7;
+const RUBY_BOOTH_X = 19.5;
 const RUBY_BOOTH_Z = -5.0;
 
 export interface AcousticGraphNodes {
@@ -34,6 +34,7 @@ export interface AcousticGraphNodes {
   rubyLayerGain: GainNode | null;
   rubyVaultFilter: BiquadFilterNode | null;
   rubyPanner: StereoPannerNode | null;
+  koRingGain: GainNode | null;
 }
 
 export interface AcousticDoorStates {
@@ -172,7 +173,8 @@ export class SpatialAcousticsController {
     playerForward: THREE.Vector3,
     doors: AcousticDoorStates,
     intoxication: number,
-    zone: AcousticZone
+    zone: AcousticZone,
+    koDazeLevel = 0
   ): void {
     this.intoxPhase += dt;
 
@@ -306,7 +308,7 @@ export class SpatialAcousticsController {
 
       // Dedicated Ruby Room underground minimal-techno stem centered on Vex's booth!
       const boothDist = Math.hypot(playerPos.x - RUBY_BOOTH_X, playerPos.z - RUBY_BOOTH_Z);
-      const rubyDistNorm = clamp01(boothDist / 10.5);
+      const rubyDistNorm = clamp01(boothDist / 11.5);
       targetRubyGain = lerp(0.86, 0.66, rubyDistNorm);
       targetRubyCutoff = expLerp(7400, 4800, rubyDistNorm);
       targetRubyPan = this.computePointSourcePan(playerPos, playerForward, RUBY_BOOTH_X, RUBY_BOOTH_Z, 0.56);
@@ -363,25 +365,32 @@ export class SpatialAcousticsController {
       ? this.computeSpeakerPan(playerPos, playerForward, maxPan)
       : this.computePointSourcePan(playerPos, playerForward, srcX, srcZ, maxPan);
 
-    // Progressive Intoxication Audio Modulation
+    // Progressive Intoxication & Concussed KO Daze Audio Modulation
+    const effectiveIntox = Math.max(clamp01(intoxication), clamp01(koDazeLevel));
+    const daze = Math.max(
+      clamp01(koDazeLevel),
+      clamp01((intoxication - 0.78) / 0.22) * 0.55
+    );
     let targetReverbSend = baseReverbSend;
-    if (intoxication > 0.01) {
-      const euphoric = clamp01((intoxication - 0.05) / 0.3);
+    let targetKoRingGain = 0;
+
+    if (effectiveIntox > 0.01) {
+      const euphoric = clamp01((effectiveIntox - 0.05) / 0.3);
       targetBassBoostDb += euphoric * 1.1;
       targetMusicGain *= 1 + euphoric * 0.05;
-      targetReverbSend = baseReverbSend + 0.14 * clamp01(intoxication * 1.35);
+      targetReverbSend = baseReverbSend + 0.14 * clamp01(effectiveIntox * 1.35);
 
-      if (intoxication > 0.35) {
-        const tipsy = clamp01((intoxication - 0.35) / 0.65);
-        const swim = clamp01((intoxication - 0.65) / 0.35);
+      if (effectiveIntox > 0.35) {
+        const tipsy = clamp01((effectiveIntox - 0.35) / 0.65);
+        const swim = clamp01((effectiveIntox - 0.65) / 0.35);
 
         const breathLfo = clamp01(
           0.5 +
             0.36 * Math.sin(this.intoxPhase * 0.92) +
             0.14 * Math.sin(this.intoxPhase * 1.67 + 1.2)
         );
-        const woozyFloor = expLerp(4200, 340, tipsy);
-        const woozyCeil = expLerp(14000, 1450, tipsy);
+        const woozyFloor = expLerp(4200, 300, tipsy);
+        const woozyCeil = expLerp(14000, 1250, tipsy);
         const woozyCap = expLerp(woozyFloor, woozyCeil, breathLfo);
         targetCutoff = expLerp(
           targetCutoff,
@@ -399,10 +408,24 @@ export class SpatialAcousticsController {
         if (swim > 0) {
           targetQ += swim * (0.9 + 0.62 * Math.sin(this.intoxPhase * 1.15));
           const volDip = 0.5 - 0.5 * Math.sin(this.intoxPhase * 0.88 + 0.4);
-          targetMusicGain *= 1 - swim * (0.13 + 0.1 * volDip);
-          targetCrowdGain *= 1 - swim * 0.32;
+          targetMusicGain *= 1 - swim * (0.14 + 0.1 * volDip);
+          targetCrowdGain *= 1 - swim * 0.38;
         }
       }
+    }
+
+    // Concussed low-pass ringing muffle when knocked out or at extreme daze
+    if (daze > 0.02) {
+      const concussedCutoff = expLerp(950, 230, daze);
+      targetCutoff = Math.min(targetCutoff, concussedCutoff);
+      targetQ = Math.max(targetQ, lerp(1.0, 1.9, daze));
+      targetMusicGain *= 1 - daze * 0.28;
+      targetCrowdGain *= 1 - daze * 0.55;
+      targetStreetGain *= 1 - daze * 0.45;
+      targetTrafficGain *= 1 - daze * 0.5;
+      // Gentle, non-fatiguing cinematic ear-ringing harmonic shimmer
+      const ringPulse = 0.82 + 0.18 * Math.sin(this.intoxPhase * 2.4);
+      targetKoRingGain = daze * daze * 0.028 * ringPulse;
     }
 
     // Strict headroom ceilings: clubWarmth (2.0 dB) + muffleBassShelf (<= 4.0 dB) <= 6.0 dB max!
@@ -452,6 +475,9 @@ export class SpatialAcousticsController {
         12.0
       );
       this.setParamSmoothed('rubyPan', nodes.rubyPanner.pan, targetRubyPan, now, 0.06, 0.008);
+    }
+    if (nodes.koRingGain) {
+      this.setParamSmoothed('koRingGain', nodes.koRingGain.gain, targetKoRingGain, now, 0.14, 0.0008);
     }
   }
 }

@@ -847,20 +847,20 @@ export function buildExterior(
   });
 
   // Flanking urban buildings on club side:
-  // Front wings trimmed strictly to z in [6.0, 10.0] + outer blocks outside |x| >= 23.6
-  // so x = ±14, z = 3.85..5.35 doorways and Arcade / Ruby / Backrooms are 100% unobstructed!
-  const leftBldg = new THREE.Mesh(new THREE.BoxGeometry(24, 14, 4.0), flankBrickMat);
-  leftBldg.position.set(-26, 7, 8.0);
+  // Front wings trimmed strictly to z in [6.0, 10.0] + outer blocks outside |x| >= 25.6
+  // so x = ±14, z = 1.85..3.55 doorways and expanded ±25m Arcade / Ruby rooms are 100% unobstructed!
+  const leftBldg = new THREE.Mesh(new THREE.BoxGeometry(28, 14, 4.0), flankBrickMat);
+  leftBldg.position.set(-28, 7, 8.0);
   group.add(leftBldg);
   const leftBldgOuter = new THREE.Mesh(new THREE.BoxGeometry(18, 14, 22), flankBrickMat);
-  leftBldgOuter.position.set(-32.6, 7, -5.0);
+  leftBldgOuter.position.set(-34.6, 7, -5.0);
   group.add(leftBldgOuter);
 
-  const rightBldg = new THREE.Mesh(new THREE.BoxGeometry(24, 15.5, 4.0), flankMat);
-  rightBldg.position.set(26, 7.75, 8.0);
+  const rightBldg = new THREE.Mesh(new THREE.BoxGeometry(28, 15.5, 4.0), flankMat);
+  rightBldg.position.set(28, 7.75, 8.0);
   group.add(rightBldg);
   const rightBldgOuter = new THREE.Mesh(new THREE.BoxGeometry(18, 15.5, 22), flankMat);
-  rightBldgOuter.position.set(32.6, 7.75, -5.0);
+  rightBldgOuter.position.set(34.6, 7.75, -5.0);
   group.add(rightBldgOuter);
 
   // Opposite City Block Buildings (z = 30.2..38.2 facing -Z toward boulevard)

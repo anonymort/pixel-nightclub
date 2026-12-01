@@ -111,46 +111,46 @@ export function buildBar(
   });
 
   // =========================================================================
-  // 1. L / U-SHAPED BAR COUNTER (Front edge x = -8.8, z = -5.0..+2.55, top y = 1.12)
-  //    Trimmed south edge to z = 2.55 (outer edge 2.80) for a wide 1.02m Arcade corridor!
+  // 1. L / U-SHAPED BAR COUNTER (Front edge x = -8.8, z = -5.80..+1.25, top y = 1.12)
+  //    Everything in Bar ends <= z = 1.25 leaving a wide 2.80m corridor to Neon Arcade!
   // =========================================================================
-  // Main front counter body (x: -9.6..-8.8, z: -5.0..+2.55, y: 0..1.06)
-  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.06, 7.55), darkWalnutMat);
-  mainBody.position.set(-9.2, 0.53, -1.225);
+  // Main front counter body (x: -9.6..-8.8, z: -5.45..+0.96, y: 0..1.06)
+  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.06, 6.41), darkWalnutMat);
+  mainBody.position.set(-9.2, 0.53, -2.245);
   group.add(mainBody);
 
-  // Polished bar countertop overhang (y = 1.06..1.12, x: -9.66..-8.70)
-  const mainTop = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.065, 7.72), marbleTopMat);
-  mainTop.position.set(-9.18, 1.09, -1.225);
+  // Polished bar countertop overhang (y = 1.06..1.12, x: -9.66..-8.70, z: -5.78..+1.24)
+  const mainTop = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.065, 7.02), marbleTopMat);
+  mainTop.position.set(-9.18, 1.09, -2.27);
   group.add(mainTop);
 
-  // Return counter wing (north at z = -5.0, x: -12.6..-8.8)
-  const northReturnBody = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.06, 0.76), darkWalnutMat);
-  northReturnBody.position.set(-10.7, 0.53, -5.0);
+  // Return counter wing (north at z = -5.45, x: -12.6..-8.8, outer edge -5.80)
+  const northReturnBody = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.06, 0.62), darkWalnutMat);
+  northReturnBody.position.set(-10.7, 0.53, -5.45);
   group.add(northReturnBody);
-  const northReturnTop = new THREE.Mesh(new THREE.BoxGeometry(3.92, 0.065, 0.9), marbleTopMat);
-  northReturnTop.position.set(-10.7, 1.09, -5.0);
+  const northReturnTop = new THREE.Mesh(new THREE.BoxGeometry(3.92, 0.065, 0.72), marbleTopMat);
+  northReturnTop.position.set(-10.7, 1.09, -5.45);
   group.add(northReturnTop);
 
-  // Return counter wing (south at z = +2.55, x: -12.6..-8.8) — leaves staff flap gap x: -13.8..-12.6
+  // Return counter wing (south at z = +0.96, x: -12.6..-8.8, outer edge +1.24 <= 1.25!)
   const southReturnBody = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.06, 0.48), darkWalnutMat);
-  southReturnBody.position.set(-10.7, 0.53, 2.55);
+  southReturnBody.position.set(-10.7, 0.53, 0.96);
   group.add(southReturnBody);
   const southReturnTop = new THREE.Mesh(new THREE.BoxGeometry(3.92, 0.065, 0.56), marbleTopMat);
-  southReturnTop.position.set(-10.7, 1.09, 2.55);
+  southReturnTop.position.set(-10.7, 1.09, 0.96);
   group.add(southReturnTop);
 
-  // Hinged dark bar staff flap at south return (x: -13.6..-12.6, z = 2.55)
+  // Hinged dark bar staff flap at south return (x: -13.6..-12.6, z = +0.96)
   const staffFlap = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.05, 0.46), darkWalnutMat);
-  staffFlap.position.set(-13.1, 1.08, 2.55);
+  staffFlap.position.set(-13.1, 1.08, 0.96);
   group.add(staffFlap);
 
   // Instanced Ribbed Dark Wood Vertical Flutes along Front Facade (x = -8.78)
-  const ribCount = 46;
+  const ribCount = 42;
   const ribGeo = new THREE.BoxGeometry(0.045, 0.94, 0.085);
   const ribInst = new THREE.InstancedMesh(ribGeo, ribbedFrontMat, ribCount);
   for (let i = 0; i < ribCount; i++) {
-    const rz = -4.85 + (i / (ribCount - 1)) * 7.25;
+    const rz = -5.3 + (i / (ribCount - 1)) * 6.15;
     dummy.position.set(-8.78, 0.5, rz);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
@@ -161,15 +161,15 @@ export function buildBar(
   group.add(ribInst);
 
   // Recessed Glowing Cyan/Magenta Neon Under-Counter Strips
-  const frontCyanStrip = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.04, 7.52), cyanStripMat);
-  frontCyanStrip.position.set(-8.76, 1.03, -1.225);
+  const frontCyanStrip = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.04, 6.42), cyanStripMat);
+  frontCyanStrip.position.set(-8.76, 1.03, -2.245);
   group.add(frontCyanStrip);
 
-  const frontFootGlow = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 7.48), magentaStripMat);
-  frontFootGlow.position.set(-8.78, 0.05, -1.225);
+  const frontFootGlow = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 6.38), magentaStripMat);
+  frontFootGlow.position.set(-8.78, 0.05, -2.245);
   group.add(frontFootGlow);
 
-  for (const rz of [-5.39, 2.81]) {
+  for (const rz of [-5.78, 1.22]) {
     const sideGlow = new THREE.Mesh(new THREE.BoxGeometry(3.75, 0.035, 0.03), cyanStripMat);
     sideGlow.position.set(-10.7, 1.03, rz);
     group.add(sideGlow);
@@ -177,14 +177,14 @@ export function buildBar(
 
   // Brushed Brass Footrest Rail along Front Edge (x = -8.56, y = 0.22)
   const footRail = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.024, 0.024, 7.45, 12).rotateX(Math.PI / 2),
+    new THREE.CylinderGeometry(0.024, 0.024, 6.35, 12).rotateX(Math.PI / 2),
     brassMat
   );
-  footRail.position.set(-8.56, 0.22, -1.225);
+  footRail.position.set(-8.56, 0.22, -2.245);
   group.add(footRail);
   const bracketGeo = new THREE.BoxGeometry(0.24, 0.04, 0.04);
   const stemGeo = new THREE.CylinderGeometry(0.018, 0.022, 0.22, 8);
-  for (const bz of [-4.6, -2.8, -1.0, 0.8, 2.25]) {
+  for (const bz of [-5.1, -3.65, -2.2, -0.75, 0.7]) {
     const bracket = new THREE.Mesh(bracketGeo, brassMat);
     bracket.position.set(-8.68, 0.22, bz);
     group.add(bracket);
@@ -193,15 +193,15 @@ export function buildBar(
     group.add(stem);
   }
 
-  // Bar Counter Colliders (maxY = 2.6 so Level 2 West Gallery walkers above y = 3.2 are 100% clear!)
+  // Bar Counter Colliders (all <= z = 1.25, maxY = 2.6 so Level 2 West Gallery is 100% clear!)
   colliders.push(
-    { id: 'bar-front', minX: -9.68, maxX: -8.68, minZ: -5.42, maxZ: 2.82, minY: 0, maxY: 2.6, active: true },
-    { id: 'bar-return-north', minX: -12.7, maxX: -8.68, minZ: -5.45, maxZ: -4.55, minY: 0, maxY: 2.6, active: true },
-    { id: 'bar-return-south', minX: -13.85, maxX: -8.68, minZ: 2.34, maxZ: 2.82, minY: 0, maxY: 2.6, active: true }
+    { id: 'bar-front', minX: -9.68, maxX: -8.68, minZ: -5.8, maxZ: 1.24, minY: 0, maxY: 2.6, active: true },
+    { id: 'bar-return-north', minX: -12.7, maxX: -8.68, minZ: -5.8, maxZ: -5.08, minY: 0, maxY: 2.6, active: true },
+    { id: 'bar-return-south', minX: -13.85, maxX: -8.68, minZ: 0.68, maxZ: 1.24, minY: 0, maxY: 2.6, active: true }
   );
 
   // =========================================================================
-  // 2. BAR STOOLS (8 sleek chrome & leather stools via InstancedMesh along x = -7.9 + colliders!)
+  // 2. BAR STOOLS (8 sleek chrome & leather stools via InstancedMesh along x = -7.9, z = -4.9..+0.56!)
   // =========================================================================
   const stoolCount = 8;
   const stoolBaseGeo = new THREE.CylinderGeometry(0.21, 0.24, 0.035, 16);
@@ -218,8 +218,7 @@ export function buildBar(
   const stoolBackInst = new THREE.InstancedMesh(stoolBackGeo, leatherStoolMat, stoolCount);
 
   for (let i = 0; i < stoolCount; i++) {
-    // Exact spacing 0.875m keeps seated patrons at z = -4.2 (i=0), -2.45 (i=2), +1.925 (i=7) aligned!
-    const sz = -4.2 + i * 0.875;
+    const sz = -4.9 + i * 0.78;
     const sx = -7.9;
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
@@ -263,45 +262,45 @@ export function buildBar(
   group.add(stoolBaseInst, stoolPoleInst, stoolRingInst, stoolSeatInst, stoolBackInst);
 
   // =========================================================================
-  // 3. BACK-BAR LIQUOR DISPLAY (x = -13.1, z = -4.8..+2.45) & 144 INSTANCED BOTTLES
+  // 3. BACK-BAR LIQUOR DISPLAY (x = -13.1, z = -5.55..+0.95) & 144 INSTANCED BOTTLES
   // =========================================================================
-  // Lower credenza cabinet along west wall (ends cleanly at z = +2.50!)
-  const credenza = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.96, 7.4), darkWalnutMat);
-  credenza.position.set(-13.42, 0.48, -1.2);
+  // Lower credenza cabinet along west wall (ends cleanly <= z = +1.00!)
+  const credenza = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.96, 6.5), darkWalnutMat);
+  credenza.position.set(-13.42, 0.48, -2.3);
   group.add(credenza);
-  const credenzaTop = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.05, 7.48), marbleTopMat);
-  credenzaTop.position.set(-13.4, 0.985, -1.2);
+  const credenzaTop = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.05, 6.58), marbleTopMat);
+  credenzaTop.position.set(-13.4, 0.985, -2.3);
   group.add(credenzaTop);
 
   // Mirror backdrop & framed architectural surround (tucked cleanly under y = 3.04 Mezzanine ceiling)
-  const mirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.56, 7.45), darkMetalMat);
-  mirrorFrame.position.set(-13.86, 1.76, -1.2);
+  const mirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.56, 6.55), darkMetalMat);
+  mirrorFrame.position.set(-13.86, 1.76, -2.3);
   group.add(mirrorFrame);
-  const mirrorPane = new THREE.Mesh(new THREE.PlaneGeometry(7.22, 1.44), mirrorBackdropMat);
-  mirrorPane.position.set(-13.78, 1.76, -1.2);
+  const mirrorPane = new THREE.Mesh(new THREE.PlaneGeometry(6.32, 1.44), mirrorBackdropMat);
+  mirrorPane.position.set(-13.78, 1.76, -2.3);
   mirrorPane.rotation.y = Math.PI / 2;
   group.add(mirrorPane);
 
   // 4 Tiered Illuminated Frosted Glass Shelves (compact height beneath y = 3.04 Mezzanine)
   const shelfYs = [1.10, 1.46, 1.82, 2.18];
-  const shelfGeo = new THREE.BoxGeometry(0.56, 0.032, 7.15);
-  const shelfStripGeo = new THREE.BoxGeometry(0.035, 0.038, 7.1);
+  const shelfGeo = new THREE.BoxGeometry(0.56, 0.032, 6.25);
+  const shelfStripGeo = new THREE.BoxGeometry(0.035, 0.038, 6.2);
   for (let s = 0; s < shelfYs.length; s++) {
     const sy = shelfYs[s];
     const shelf = new THREE.Mesh(shelfGeo, frostedShelfMat);
-    shelf.position.set(-13.48, sy, -1.2);
+    shelf.position.set(-13.48, sy, -2.3);
     group.add(shelf);
 
     // Warm/cyan alternating backlight LED strip tucked along mirror edge behind bottles
     const stripMat = s % 2 === 0 ? amberWarmMat : cyanStripMat;
     const strip = new THREE.Mesh(shelfStripGeo, stripMat);
-    strip.position.set(-13.74, sy + 0.028, -1.2);
+    strip.position.set(-13.74, sy + 0.028, -2.3);
     group.add(strip);
   }
 
   // Vertical decorative divider ribs framing back-bar display
   const dividerGeo = new THREE.BoxGeometry(0.62, 1.54, 0.07);
-  for (const vz of [-4.8, -2.35, 0.05, 2.45]) {
+  for (const vz of [-5.5, -3.35, -1.25, 0.9]) {
     const divider = new THREE.Mesh(dividerGeo, brassMat);
     divider.position.set(-13.52, 1.76, vz);
     group.add(divider);
@@ -342,10 +341,10 @@ export function buildBar(
       const r2 = Math.sin(seed * 78.233) * 43758.5453;
       const frac2 = r2 - Math.floor(r2);
 
-      // Avoid intersecting the 2 internal vertical dividers at z = -2.35 and z = +0.05
-      let bz = -4.64 + (i / (bottlesPerShelf - 1)) * 6.95;
-      if (Math.abs(bz - -2.35) < 0.09) bz += 0.11;
-      if (Math.abs(bz - 0.05) < 0.09) bz += 0.11;
+      // Avoid intersecting the 2 internal vertical dividers at z = -3.35 and z = -1.25
+      let bz = -5.34 + (i / (bottlesPerShelf - 1)) * 6.08;
+      if (Math.abs(bz - -3.35) < 0.09) bz += 0.11;
+      if (Math.abs(bz - -1.25) < 0.09) bz += 0.11;
 
       const bx = -13.56 + (i % 2 === 0 ? 0.09 : -0.05) + (frac1 - 0.5) * 0.04;
       const scaleY = 0.82 + frac1 * 0.44;
@@ -370,8 +369,8 @@ export function buildBar(
     id: 'bar-back-credenza',
     minX: -14.0,
     maxX: -12.85,
-    minZ: -5.0,
-    maxZ: 2.55,
+    minZ: -5.65,
+    maxZ: 1.05,
     minY: 0,
     maxY: 2.6,
     active: true,
@@ -382,23 +381,23 @@ export function buildBar(
   // =========================================================================
   const counterTopY = 1.122;
 
-  // Sleek 4-Tap Draft / Cocktail Tower with Glowing Medallions (centered at z = -1.6)
+  // Sleek 4-Tap Draft / Cocktail Tower with Glowing Medallions (centered at z = -2.6)
   const tapBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.06, 16), chromeMat);
-  tapBase.position.set(-9.18, counterTopY + 0.03, -1.6);
+  tapBase.position.set(-9.18, counterTopY + 0.03, -2.6);
   group.add(tapBase);
   const tapColumn = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.44, 14), chromeMat);
-  tapColumn.position.set(-9.18, counterTopY + 0.26, -1.6);
+  tapColumn.position.set(-9.18, counterTopY + 0.26, -2.6);
   group.add(tapColumn);
   const tapBar = new THREE.Mesh(
     new THREE.CylinderGeometry(0.045, 0.045, 0.58, 12).rotateX(Math.PI / 2),
     chromeMat
   );
-  tapBar.position.set(-9.18, counterTopY + 0.46, -1.6);
+  tapBar.position.set(-9.18, counterTopY + 0.46, -2.6);
   group.add(tapBar);
 
   const tapColors = [0x00f0ff, 0xff2bd6, 0xffaa2b, 0x10ffb8];
   for (let t = 0; t < 4; t++) {
-    const tz = -1.81 + t * 0.14;
+    const tz = -2.81 + t * 0.14;
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.01, 0.16, 8), darkMetalMat);
     handle.position.set(-9.12, counterTopY + 0.55, tz);
     handle.rotation.z = -0.18;
@@ -417,8 +416,8 @@ export function buildBar(
 
   // Stainless Steel Cocktail Shakers on Bar Top
   for (const [sx, sz] of [
-    [-9.25, -0.35],
-    [-9.12, 1.45],
+    [-9.25, -1.45],
+    [-9.12, 0.15],
   ]) {
     const shakerBody = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.032, 0.18, 14), chromeMat);
     shakerBody.position.set(sx, counterTopY + 0.09, sz);
@@ -428,7 +427,7 @@ export function buildBar(
     group.add(shakerCap);
   }
 
-  // Instanced Stacked Glassware & Coasters along Bar Top
+  // Instanced Stacked Glassware & Coasters along Bar Top (all <= z = 0.85)
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0xdcf4ff,
     roughness: 0.08,
@@ -438,16 +437,16 @@ export function buildBar(
   });
   const glassGeo = new THREE.CylinderGeometry(0.038, 0.03, 0.11, 12);
   const glassCoords: Array<[number, number, number]> = [
-    [-9.32, 0, -3.4],
-    [-9.22, 0, -3.32],
-    [-9.32, 0, -3.22],
-    [-9.26, 0.11, -3.32],
-    [-8.95, 0, -0.9],
-    [-8.98, 0, 0.45],
-    [-9.28, 0, 2.25],
-    [-9.18, 0, 2.34],
-    [-9.24, 0.11, 2.3],
-    [-8.95, 0, 2.65],
+    [-9.32, 0, -4.4],
+    [-9.22, 0, -4.32],
+    [-9.32, 0, -4.22],
+    [-9.26, 0.11, -4.32],
+    [-8.95, 0, -1.9],
+    [-8.98, 0, -0.65],
+    [-9.28, 0, 0.55],
+    [-9.18, 0, 0.64],
+    [-9.24, 0.11, 0.6],
+    [-8.95, 0, 0.85],
   ];
   const glassInst = new THREE.InstancedMesh(glassGeo, glassMat, glassCoords.length);
   for (let i = 0; i < glassCoords.length; i++) {
@@ -471,10 +470,10 @@ export function buildBar(
     roughness: 0.24,
   });
   const barSignBack = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 2.15), darkMetalMat);
-  barSignBack.position.set(-13.84, 2.78, -0.8);
+  barSignBack.position.set(-13.84, 2.78, -2.3);
   group.add(barSignBack);
   const barSignPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.04, 0.38), barSignMat);
-  barSignPlane.position.set(-13.79, 2.78, -0.8);
+  barSignPlane.position.set(-13.79, 2.78, -2.3);
   barSignPlane.rotation.y = Math.PI / 2;
   group.add(barSignPlane);
 
@@ -484,7 +483,6 @@ export function buildBar(
     art.position.set(-13.76, 2.76, cz);
     art.scale.setScalar(0.58);
 
-    // Cone rim (horizontal bar)
     const rim = new THREE.Mesh(
       new THREE.CylinderGeometry(0.018, 0.018, 0.56, 8).rotateX(Math.PI / 2),
       magentaStripMat
@@ -492,7 +490,6 @@ export function buildBar(
     rim.position.y = 0.22;
     art.add(rim);
 
-    // Left & right V-sides of martini bowl (\/ shape meeting rim z=±0.28 and stem top y=-0.09)
     const sideL = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.42, 8), magentaStripMat);
     sideL.position.set(0, 0.065, -0.14);
     sideL.rotation.x = -0.73;
@@ -503,7 +500,6 @@ export function buildBar(
     sideR.rotation.x = 0.73;
     art.add(sideR);
 
-    // Stem & base
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.34, 8), cyanStripMat);
     stem.position.set(0, -0.26, 0);
     art.add(stem);
@@ -515,22 +511,21 @@ export function buildBar(
     base.position.set(0, -0.43, 0);
     art.add(base);
 
-    // Neon olive & skewer
     const olive = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), amberWarmMat);
     olive.position.set(0.01, 0.14, 0.05);
     art.add(olive);
 
     group.add(art);
   };
-  addNeonCocktailArt(-2.8);
-  addNeonCocktailArt(1.2);
+  addNeonCocktailArt(-4.15);
+  addNeonCocktailArt(-0.45);
 
   // Under-Mezzanine Glow Strip & 4 Warm Amber Pendant Lamps hanging cleanly from y = 3.02 ceiling
-  const soffitEdgeGlow = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 8.8), cyanStripMat);
-  soffitEdgeGlow.position.set(-8.46, 3.01, -0.75);
+  const soffitEdgeGlow = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 6.8), cyanStripMat);
+  soffitEdgeGlow.position.set(-8.46, 3.01, -2.25);
   group.add(soffitEdgeGlow);
 
-  const pendantZs = [-3.6, -1.7, 0.2, 2.1];
+  const pendantZs = [-4.65, -3.05, -1.45, 0.15];
   for (const pz of pendantZs) {
     const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.46, 6), darkMetalMat);
     cord.position.set(-9.05, 2.8, pz);
@@ -547,7 +542,7 @@ export function buildBar(
 
   // Localized Warm Back-Bar Fill Light (non-shadow for 60fps!)
   const barLight = new THREE.PointLight(0xffb466, 11, 11, 1.65);
-  barLight.position.set(-10.5, 2.65, -0.8);
+  barLight.position.set(-10.5, 2.65, -2.2);
   group.add(barLight);
 
   let lightActive = true;
@@ -565,7 +560,7 @@ export function buildBar(
     {
       id: 'bar-order',
       label: 'Order Signature Cocktail',
-      position: new THREE.Vector3(-8.8, 1.2, -1.2),
+      position: new THREE.Vector3(-8.8, 1.2, -2.5),
       radius: 2.6,
       getLabel: () => `Order ${SIGNATURE_DRINKS[drinkIndex].name}`,
       onInteract: (ctx) => {
@@ -600,7 +595,7 @@ export function buildBar(
     {
       id: 'bar-water',
       label: 'Order Sparkling Water / Cold Espresso',
-      position: new THREE.Vector3(-8.8, 1.2, 1.35),
+      position: new THREE.Vector3(-8.8, 1.2, 0.15),
       radius: 2.4,
       onInteract: (ctx) => {
         ctx.soberUp(1.0);
