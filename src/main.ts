@@ -1240,6 +1240,8 @@ function bootstrap(): void {
     return highQuality;
   };
 
+  let touchLeftHanded = false;
+
   ui = new ClubUI(hudRoot, {
     onEnter: () => enterClub(true),
     onResume: () => {
@@ -1314,8 +1316,21 @@ function bootstrap(): void {
     },
     onPlayAgain: () => resetForNewNight(),
     onShakeOffKo: () => shakeOffKoHelper(),
-    onTouchMove: (x, y) => player.setTouchMove(x, y),
+    onTouchMove: (x, y, sprint) => player.setTouchMove(x, y, sprint),
     onTouchLook: (dx, dy) => player.applyTouchLook(dx, dy),
+    onTouchGuard: (holding) => player.setTouchBlocking(holding),
+    onTouchProvoke: () => {
+      provokeNearestHelper();
+    },
+    onTouchSensitivityChange: (s) => {
+      player.setTouchSensitivity(s);
+      saveSettings(settingsStorage, { touchSensitivity: player.getTouchSensitivity() });
+    },
+    onToggleTouchLeftHanded: () => {
+      touchLeftHanded = !touchLeftHanded;
+      saveSettings(settingsStorage, { touchLeftHanded });
+      return touchLeftHanded;
+    },
     onTouchInteract: () => player.triggerFocusedInteract(),
     onTouchSip: () => player.sipDrink(),
     onTouchDance: () => toggleDanceHelper(),
@@ -1352,6 +1367,10 @@ function bootstrap(): void {
   }
   if (savedSettings.invertY !== undefined) player.setInvertY(savedSettings.invertY);
   if (savedSettings.comfortMode !== undefined) player.setComfortMode(savedSettings.comfortMode);
+  if (savedSettings.touchSensitivity !== undefined) {
+    player.setTouchSensitivity(savedSettings.touchSensitivity);
+  }
+  if (savedSettings.touchLeftHanded !== undefined) touchLeftHanded = savedSettings.touchLeftHanded;
   if (savedSettings.highQuality !== undefined && savedSettings.highQuality !== highQuality) {
     applyQuality(savedSettings.highQuality);
   }
@@ -1378,6 +1397,8 @@ function bootstrap(): void {
   ui.setMutedState(audio.state.muted);
   ui.setQualityState(highQuality);
   ui.setComfortModeState(player.getComfortMode());
+  ui.setTouchSensitivityValue(player.getTouchSensitivity());
+  ui.setTouchLeftHanded(touchLeftHanded);
 
   // Global hotkeys (strictly ignoring OS meta/ctrl/alt shortcuts!)
   const onGlobalKeyDown = (e: KeyboardEvent): void => {

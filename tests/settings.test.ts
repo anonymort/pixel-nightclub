@@ -3,6 +3,8 @@ import {
   SENSITIVITY_MAX,
   SENSITIVITY_MIN,
   SETTINGS_STORAGE_KEY,
+  TOUCH_SENSITIVITY_MAX,
+  TOUCH_SENSITIVITY_MIN,
   loadSettings,
   sanitizeSettings,
   saveSettings,
@@ -44,6 +46,8 @@ describe('settings.ts — persistent player settings', () => {
       invertY: true,
       comfortMode: true,
       highQuality: false,
+      touchSensitivity: 1.4,
+      touchLeftHanded: true,
     };
     expect(saveSettings(storage, all)).toBe(true);
     expect(loadSettings(storage)).toEqual(all);
@@ -66,6 +70,16 @@ describe('settings.ts — persistent player settings', () => {
     expect(sanitizeSettings({ volume: -1, mouseSensitivity: 0 })).toEqual({
       volume: 0,
       mouseSensitivity: SENSITIVITY_MIN,
+    });
+  });
+
+  it('clamps touch sensitivity and validates the left-handed flag', () => {
+    expect(sanitizeSettings({ touchSensitivity: 50, touchLeftHanded: true })).toEqual({
+      touchSensitivity: TOUCH_SENSITIVITY_MAX,
+      touchLeftHanded: true,
+    });
+    expect(sanitizeSettings({ touchSensitivity: -2, touchLeftHanded: 'yes' })).toEqual({
+      touchSensitivity: TOUCH_SENSITIVITY_MIN,
     });
   });
 

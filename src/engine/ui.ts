@@ -10,6 +10,7 @@ import type {
   PlayerLoadout,
 } from '../types';
 import type { PaparazziSnapshot } from './paparazzi';
+import { followOrigin, readStick } from './touchInput';
 
 export interface UICallbacks {
   onEnter: () => void;
@@ -35,8 +36,12 @@ export interface UICallbacks {
   onArcadeHitSfx: () => void;
   onPlayAgain: () => void;
   onShakeOffKo: () => void;
-  onTouchMove: (x: number, y: number) => void;
+  onTouchMove: (x: number, y: number, sprint: boolean) => void;
   onTouchLook: (dx: number, dy: number) => void;
+  onTouchGuard: (holding: boolean) => void;
+  onTouchProvoke: () => void;
+  onTouchSensitivityChange: (s: number) => void;
+  onToggleTouchLeftHanded: () => boolean;
   onTouchInteract: () => void;
   onTouchSip: () => void;
   onTouchDance: () => void;
@@ -358,18 +363,28 @@ export class ClubUI {
           </div>
         </div>
 
-        <div class="vp-touch-controls" id="vp-touch-controls" aria-label="Touch Controls">
-          <div class="vp-touch-stick" id="vp-touch-stick">
-            <div class="vp-touch-knob" id="vp-touch-knob"></div>
+        <div class="vp-touch-controls" id="vp-touch-controls" data-hand="right">
+          <div class="vp-touch-move-zone" id="vp-touch-move-zone" aria-hidden="true">
+            <div class="vp-touch-stick idle" id="vp-touch-stick">
+              <div class="vp-touch-knob" id="vp-touch-knob"></div>
+            </div>
           </div>
-          <div class="vp-touch-look" id="vp-touch-look">LOOK</div>
-          <div class="vp-touch-actions">
-            <button type="button" class="vp-touch-btn primary" id="vp-touch-interact">E</button>
-            <button type="button" class="vp-touch-btn" id="vp-touch-punch">HIT</button>
-            <button type="button" class="vp-touch-btn" id="vp-touch-sip">SIP</button>
-            <button type="button" class="vp-touch-btn" id="vp-touch-dance">V</button>
-            <button type="button" class="vp-touch-btn" id="vp-touch-map">MAP</button>
-            <button type="button" class="vp-touch-btn" id="vp-touch-pause">II</button>
+          <div class="vp-touch-look-zone" id="vp-touch-look-zone" aria-hidden="true">
+            <span class="vp-touch-look-hint" id="vp-touch-look-hint">Drag to look</span>
+          </div>
+          <div class="vp-touch-utility" role="toolbar" aria-label="Menus">
+            <button type="button" class="vp-touch-util-btn" id="vp-touch-map" aria-label="Club map">Map</button>
+            <button type="button" class="vp-touch-util-btn" id="vp-touch-pause" aria-label="Pause menu">
+              <span aria-hidden="true">❚❚</span>
+            </button>
+          </div>
+          <div class="vp-touch-actions" role="group" aria-label="Actions">
+            <button type="button" class="vp-touch-btn vp-touch-use" id="vp-touch-interact" aria-label="Interact (nothing nearby)">Use</button>
+            <button type="button" class="vp-touch-btn slot-hit" id="vp-touch-punch" aria-label="Punch">Hit</button>
+            <button type="button" class="vp-touch-btn slot-guard" id="vp-touch-guard" aria-label="Hold to guard" aria-pressed="false">Guard</button>
+            <button type="button" class="vp-touch-btn slot-argue" id="vp-touch-provoke" aria-label="Argue with the nearest patron">Argue</button>
+            <button type="button" class="vp-touch-btn slot-dance" id="vp-touch-dance" aria-label="Dance" aria-pressed="false">Dance</button>
+            <button type="button" class="vp-touch-btn slot-sip" id="vp-touch-sip" aria-label="Sip your drink">Sip</button>
           </div>
         </div>
       </div>
@@ -554,6 +569,11 @@ export class ClubUI {
             <label for="vp-sens-slider">Mouse Sensitivity (<span id="vp-sens-val">1.0×</span>)</label>
             <input class="vp-range" id="vp-sens-slider" type="range" min="0.3" max="2.2" step="0.05" value="1.0" />
           </div>
+          <div class="vp-pause-row vp-touch-only">
+            <label for="vp-touch-sens-slider">Touch Look Sensitivity (<span id="vp-touch-sens-val">1.0×</span>)</label>
+            <input class="vp-range" id="vp-touch-sens-slider" type="range" min="0.3" max="2.2" step="0.05" value="1.0" />
+          </div>
+          <button type="button" class="vp-pause-btn vp-touch-only" id="vp-touch-hand-btn" aria-pressed="false">Touch Layout: Right-Handed</button>
           <div class="vp-pause-grid">
             <button type="button" class="vp-pause-btn" id="vp-invert-btn">Invert-Y: Off</button>
             <button type="button" class="vp-pause-btn" id="vp-comfort-btn">Comfort Mode: Off</button>
@@ -694,6 +714,18 @@ export class ClubUI {
       callbacks.onSensitivityChange(val);
     });
 
+    const touchSensSlider = this.root.querySelector('#vp-touch-sens-slider') as HTMLInputElement;
+    touchSensSlider.addEventListener('input', () => {
+      const val = parseFloat(touchSensSlider.value);
+      this.setTouchSensitivityValue(val);
+      callbacks.onTouchSensitivityChange(val);
+    });
+
+    const touchHandBtn = this.root.querySelector('#vp-touch-hand-btn') as HTMLButtonElement;
+    touchHandBtn.addEventListener('click', () => {
+      this.setTouchLeftHanded(callbacks.onToggleTouchLeftHanded());
+    });
+
     this.invertYBtnEl.addEventListener('click', () => {
       const inv = callbacks.onToggleInvertY();
       this.setInvertYState(inv);
@@ -789,124 +821,231 @@ export class ClubUI {
   }
 
   private bindTouchControls(): void {
-    const stick = this.root.querySelector('#vp-touch-stick') as HTMLElement | null;
-    const knob = this.root.querySelector('#vp-touch-knob') as HTMLElement | null;
-    const lookPad = this.root.querySelector('#vp-touch-look') as HTMLElement | null;
+    const controls = this.touchControlsEl;
+    const moveZone = this.root.querySelector('#vp-touch-move-zone') as HTMLElement;
+    const stick = this.root.querySelector('#vp-touch-stick') as HTMLElement;
+    const knob = this.root.querySelector('#vp-touch-knob') as HTMLElement;
+    const lookZone = this.root.querySelector('#vp-touch-look-zone') as HTMLElement;
+    const lookHint = this.root.querySelector('#vp-touch-look-hint') as HTMLElement;
 
-    if (stick && knob) {
-      let stickTouchId: number | null = null;
-      const updateStick = (clientX: number, clientY: number) => {
-        const rect = stick.getBoundingClientRect();
-        const cx = rect.left + rect.width * 0.5;
-        const cy = rect.top + rect.height * 0.5;
-        const maxR = rect.width * 0.4;
-        const dx = clientX - cx;
-        const dy = clientY - cy;
-        const dist = Math.hypot(dx, dy);
-        const scale = dist > maxR ? maxR / dist : 1;
-        const clampedX = dx * scale;
-        const clampedY = dy * scale;
-        knob.style.transform = `translate(${clampedX}px, ${clampedY}px)`;
-        this.callbacks.onTouchMove(clampedX / maxR, -clampedY / maxR);
-      };
-      const resetStick = () => {
-        stickTouchId = null;
-        knob.style.transform = 'translate(0px, 0px)';
-        this.callbacks.onTouchMove(0, 0);
-      };
+    // Long-press would otherwise open the iOS callout / Android context menu mid-game.
+    controls.addEventListener('contextmenu', (e) => e.preventDefault());
 
-      const onStart = (e: TouchEvent) => {
-        if (stickTouchId !== null) return;
+    // Hybrid laptops and tablets that report a fine primary pointer still get the
+    // controls as soon as the screen is touched.
+    window.addEventListener(
+      'touchstart',
+      () => {
+        controls.classList.add('forced');
+        this.root.classList.add('vp-touch-forced');
+      },
+      { once: true, passive: true }
+    );
+
+    // ---- Floating joystick: appears wherever the thumb lands in the move zone ----
+    let stickPointer: number | null = null;
+    let originX = 0;
+    let originY = 0;
+    const stickRadius = () => Math.max(36, stick.offsetWidth * 0.5);
+
+    const placeStick = (x: number, y: number) => {
+      const zone = moveZone.getBoundingClientRect();
+      stick.style.left = `${x - zone.left}px`;
+      stick.style.top = `${y - zone.top}px`;
+    };
+    const releaseStick = () => {
+      stickPointer = null;
+      stick.classList.add('idle');
+      stick.classList.remove('sprint');
+      stick.style.left = '';
+      stick.style.top = '';
+      knob.style.transform = 'translate(-50%, -50%)';
+      this.callbacks.onTouchMove(0, 0, false);
+    };
+    const updateStick = (x: number, y: number) => {
+      const r = stickRadius();
+      const o = followOrigin(originX, originY, x, y, r);
+      if (o.x !== originX || o.y !== originY) {
+        originX = o.x;
+        originY = o.y;
+        placeStick(originX, originY);
+      }
+      const reading = readStick(x - originX, y - originY, r);
+      knob.style.transform = `translate(calc(-50% + ${reading.knobX}px), calc(-50% + ${reading.knobY}px))`;
+      stick.classList.toggle('sprint', reading.sprint);
+      this.callbacks.onTouchMove(reading.x, reading.y, reading.sprint);
+    };
+
+    // Touch Events (not Pointer Events): each finger keeps its own identifier and
+    // touchmove keeps arriving at the element the finger started on, which makes
+    // two-thumb play (move + look) reliable on iOS Safari and Android Chrome alike.
+    const findTouch = (list: TouchList, id: number | null): Touch | null => {
+      if (id === null) return null;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].identifier === id) return list[i];
+      }
+      return null;
+    };
+
+    moveZone.addEventListener(
+      'touchstart',
+      (e: TouchEvent) => {
+        e.preventDefault();
+        if (stickPointer !== null) return;
         const t = e.changedTouches[0];
         if (!t) return;
-        stickTouchId = t.identifier;
+        stickPointer = t.identifier;
+        // Keep the whole stick on screen when the thumb lands near an edge.
+        const r = stickRadius();
+        const zone = moveZone.getBoundingClientRect();
+        originX = Math.min(Math.max(t.clientX, zone.left + r), zone.right - r);
+        originY = Math.min(Math.max(t.clientY, zone.top + r), zone.bottom - r);
+        stick.classList.remove('idle');
+        placeStick(originX, originY);
         updateStick(t.clientX, t.clientY);
-      };
-      const onMove = (e: TouchEvent) => {
-        if (stickTouchId === null) return;
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          const t = e.changedTouches[i];
-          if (t.identifier === stickTouchId) {
-            e.preventDefault();
-            updateStick(t.clientX, t.clientY);
-          }
-        }
-      };
-      const onEnd = (e: TouchEvent) => {
-        if (stickTouchId === null) return;
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          if (e.changedTouches[i].identifier === stickTouchId) {
-            resetStick();
-          }
-        }
-      };
+      },
+      { passive: false }
+    );
+    moveZone.addEventListener(
+      'touchmove',
+      (e: TouchEvent) => {
+        const t = findTouch(e.changedTouches, stickPointer);
+        if (!t) return;
+        e.preventDefault();
+        updateStick(t.clientX, t.clientY);
+      },
+      { passive: false }
+    );
+    const endStick = (e: TouchEvent) => {
+      if (findTouch(e.changedTouches, stickPointer)) releaseStick();
+    };
+    moveZone.addEventListener('touchend', endStick);
+    moveZone.addEventListener('touchcancel', endStick);
 
-      stick.addEventListener('touchstart', onStart, { passive: true });
-      stick.addEventListener('touchmove', onMove, { passive: false });
-      stick.addEventListener('touchend', onEnd);
-      stick.addEventListener('touchcancel', onEnd);
+    // ---- Drag anywhere on the look side to turn the camera ----
+    let lookPointer: number | null = null;
+    let lastX = 0;
+    let lastY = 0;
+    lookZone.addEventListener(
+      'touchstart',
+      (e: TouchEvent) => {
+        e.preventDefault();
+        if (lookPointer !== null) return;
+        const t = e.changedTouches[0];
+        if (!t) return;
+        lookPointer = t.identifier;
+        lastX = t.clientX;
+        lastY = t.clientY;
+        lookHint.classList.add('used');
+      },
+      { passive: false }
+    );
+    lookZone.addEventListener(
+      'touchmove',
+      (e: TouchEvent) => {
+        const t = findTouch(e.changedTouches, lookPointer);
+        if (!t) return;
+        e.preventDefault();
+        this.callbacks.onTouchLook(t.clientX - lastX, t.clientY - lastY);
+        lastX = t.clientX;
+        lastY = t.clientY;
+      },
+      { passive: false }
+    );
+    const endLook = (e: TouchEvent) => {
+      if (findTouch(e.changedTouches, lookPointer)) lookPointer = null;
+    };
+    lookZone.addEventListener('touchend', endLook);
+    lookZone.addEventListener('touchcancel', endLook);
+
+    // ---- Buttons ----
+    const onTap = (id: string, fn: () => void) => {
+      this.root.querySelector(id)?.addEventListener('click', fn);
+    };
+    // Actions that can open a modal fire on click (on release), so the lifting
+    // finger cannot land on a button inside the dialog that just opened.
+    onTap('#vp-touch-interact', () => this.callbacks.onTouchInteract());
+    onTap('#vp-touch-sip', () => this.callbacks.onTouchSip());
+    onTap('#vp-touch-dance', () => this.callbacks.onTouchDance());
+    onTap('#vp-touch-provoke', () => this.callbacks.onTouchProvoke());
+    onTap('#vp-touch-map', () => this.callbacks.onToggleMap());
+    onTap('#vp-touch-pause', () => this.callbacks.onTouchPause());
+
+    // Punch fires on press: timing matters in a brawl and a tap delay feels laggy.
+    // preventDefault on touchstart also stops the emulated click from firing twice.
+    const punchBtn = this.root.querySelector('#vp-touch-punch') as HTMLButtonElement;
+    punchBtn.addEventListener(
+      'touchstart',
+      (e) => {
+        e.preventDefault();
+        punchBtn.classList.add('pressed');
+        this.callbacks.onTouchPunch();
+      },
+      { passive: false }
+    );
+    const unpress = () => punchBtn.classList.remove('pressed');
+    punchBtn.addEventListener('touchend', unpress);
+    punchBtn.addEventListener('touchcancel', unpress);
+    // Mouse, keyboard and switch access still work through click.
+    punchBtn.addEventListener('click', () => this.callbacks.onTouchPunch());
+
+    // Guard is hold-to-block, like holding Space.
+    const guardBtn = this.root.querySelector('#vp-touch-guard') as HTMLButtonElement;
+    let guardTouch: number | null = null;
+    const setGuard = (holding: boolean) => {
+      guardBtn.classList.toggle('pressed', holding);
+      guardBtn.setAttribute('aria-pressed', String(holding));
+      this.callbacks.onTouchGuard(holding);
+    };
+    guardBtn.addEventListener(
+      'touchstart',
+      (e) => {
+        e.preventDefault();
+        const t = e.changedTouches[0];
+        if (!t || guardTouch !== null) return;
+        guardTouch = t.identifier;
+        setGuard(true);
+      },
+      { passive: false }
+    );
+    const endGuard = (e: TouchEvent) => {
+      if (!findTouch(e.changedTouches, guardTouch)) return;
+      guardTouch = null;
+      setGuard(false);
+    };
+    guardBtn.addEventListener('touchend', endGuard);
+    guardBtn.addEventListener('touchcancel', endGuard);
+    // Without touch (keyboard / switch access), a click toggles the guard instead.
+    guardBtn.addEventListener('click', () => {
+      setGuard(guardBtn.getAttribute('aria-pressed') !== 'true');
+    });
+  }
+
+  /** Light up the on-screen Use button when something can be interacted with. */
+  private setTouchInteractTarget(label: string | null): void {
+    const btn = this.root.querySelector('#vp-touch-interact') as HTMLButtonElement | null;
+    if (!btn) return;
+    btn.classList.toggle('ready', Boolean(label));
+    btn.setAttribute('aria-label', label ? `Interact: ${label}` : 'Interact (nothing nearby)');
+  }
+
+  /** Sync the pause-menu touch sensitivity slider and label. */
+  setTouchSensitivityValue(sensitivity: number): void {
+    const slider = this.root.querySelector('#vp-touch-sens-slider') as HTMLInputElement | null;
+    if (slider) slider.value = String(sensitivity);
+    const val = this.root.querySelector('#vp-touch-sens-val');
+    if (val) val.textContent = `${sensitivity.toFixed(1)}×`;
+  }
+
+  /** Mirror the touch layout for left-handed play. */
+  setTouchLeftHanded(leftHanded: boolean): void {
+    this.touchControlsEl.dataset.hand = leftHanded ? 'left' : 'right';
+    this.hudEl.classList.toggle('touch-left-handed', leftHanded);
+    const btn = this.root.querySelector('#vp-touch-hand-btn') as HTMLButtonElement | null;
+    if (btn) {
+      btn.textContent = leftHanded ? 'Touch Layout: Left-Handed' : 'Touch Layout: Right-Handed';
+      btn.setAttribute('aria-pressed', String(leftHanded));
     }
-
-    if (lookPad) {
-      let lookTouchId: number | null = null;
-      let lastX = 0;
-      let lastY = 0;
-      lookPad.addEventListener(
-        'touchstart',
-        (e: TouchEvent) => {
-          const t = e.changedTouches[0];
-          if (!t || lookTouchId !== null) return;
-          lookTouchId = t.identifier;
-          lastX = t.clientX;
-          lastY = t.clientY;
-        },
-        { passive: true }
-      );
-      lookPad.addEventListener(
-        'touchmove',
-        (e: TouchEvent) => {
-          if (lookTouchId === null) return;
-          for (let i = 0; i < e.changedTouches.length; i++) {
-            const t = e.changedTouches[i];
-            if (t.identifier === lookTouchId) {
-              e.preventDefault();
-              this.callbacks.onTouchLook(t.clientX - lastX, t.clientY - lastY);
-              lastX = t.clientX;
-              lastY = t.clientY;
-            }
-          }
-        },
-        { passive: false }
-      );
-      const endLook = (e: TouchEvent) => {
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          if (e.changedTouches[i].identifier === lookTouchId) {
-            lookTouchId = null;
-          }
-        }
-      };
-      lookPad.addEventListener('touchend', endLook);
-      lookPad.addEventListener('touchcancel', endLook);
-    }
-
-    this.root.querySelector('#vp-touch-interact')?.addEventListener('click', () => {
-      this.callbacks.onTouchInteract();
-    });
-    this.root.querySelector('#vp-touch-punch')?.addEventListener('click', () => {
-      this.callbacks.onTouchPunch();
-    });
-    this.root.querySelector('#vp-touch-sip')?.addEventListener('click', () => {
-      this.callbacks.onTouchSip();
-    });
-    this.root.querySelector('#vp-touch-dance')?.addEventListener('click', () => {
-      this.callbacks.onTouchDance();
-    });
-    this.root.querySelector('#vp-touch-map')?.addEventListener('click', () => {
-      this.callbacks.onToggleMap();
-    });
-    this.root.querySelector('#vp-touch-pause')?.addEventListener('click', () => {
-      this.callbacks.onTouchPause();
-    });
   }
 
   hideLanding(): void {
@@ -1024,6 +1163,15 @@ export class ClubUI {
       combat.active && (combat.stage === 'disagreement' || combat.stage === 'brawl');
     this.combatHudEl.classList.toggle('visible', show);
     this.hudEl.classList.toggle('has-combat-hud', show);
+    this.touchControlsEl.classList.toggle('in-combat', show);
+    // Guard only does anything once the argument has turned into a brawl (as with Space).
+    const brawling = show && combat.stage === 'brawl';
+    this.touchControlsEl.classList.toggle('in-brawl', brawling);
+    if (!brawling) {
+      const guardBtn = this.root.querySelector('#vp-touch-guard');
+      guardBtn?.classList.remove('pressed');
+      guardBtn?.setAttribute('aria-pressed', 'false');
+    }
     if (!show) return;
 
     if (combat.stage === 'disagreement') {
@@ -1188,6 +1336,7 @@ export class ClubUI {
 
   // ---------- STANDARD HUD CONTROLS ----------
   setInteractPrompt(label: string | null): void {
+    this.setTouchInteractTarget(label);
     if (label) {
       this.interactLabelEl.textContent = label;
       this.interactEl.classList.add('visible');
@@ -1206,6 +1355,9 @@ export class ClubUI {
 
   setDancingIndicator(isDancing: boolean, partnerName?: string | null): void {
     this.danceBadgeEl.classList.toggle('visible', isDancing);
+    const danceBtn = this.root.querySelector('#vp-touch-dance');
+    danceBtn?.setAttribute('aria-pressed', String(isDancing));
+    danceBtn?.classList.toggle('pressed', isDancing);
     if (isDancing) {
       this.danceBadgeTextEl.textContent = partnerName
         ? `DANCING WITH ${partnerName.toUpperCase()} · [V] Stop`
@@ -1254,6 +1406,8 @@ export class ClubUI {
   }
 
   setDrinkIndicator(drink: HeldDrinkState | null): void {
+    const holding = Boolean(drink && drink.sipsRemaining > 0);
+    this.touchControlsEl.classList.toggle('has-drink', holding);
     if (!drink || drink.sipsRemaining <= 0) {
       this.drinkPillEl.classList.remove('visible');
       return;

@@ -1,6 +1,6 @@
 /**
  * Persistent player settings (volume, mute, mouse sensitivity, Invert-Y,
- * Comfort Mode and bloom quality), saved to localStorage so they survive a
+ * Comfort Mode, bloom quality and touch-control preferences), saved to localStorage so they survive a
  * page reload.
  *
  * Pure and DOM-free apart from the injected storage, so it is unit-testable.
@@ -13,6 +13,9 @@ export const SETTINGS_STORAGE_KEY = 'velvet-pulse-settings-v1';
 
 export const SENSITIVITY_MIN = 0.3;
 export const SENSITIVITY_MAX = 2.2;
+/** Touch look sensitivity uses the same range as the mouse slider. */
+export const TOUCH_SENSITIVITY_MIN = 0.3;
+export const TOUCH_SENSITIVITY_MAX = 2.2;
 
 export interface PlayerSettings {
   volume: number;
@@ -21,6 +24,10 @@ export interface PlayerSettings {
   invertY: boolean;
   comfortMode: boolean;
   highQuality: boolean;
+  /** Drag-to-look speed for the on-screen touch controls, separate from the mouse. */
+  touchSensitivity: number;
+  /** Mirror the touch layout: joystick on the right, look and buttons on the left. */
+  touchLeftHanded: boolean;
 }
 
 /** Minimal subset of the Web Storage API, so tests can pass an in-memory fake. */
@@ -46,6 +53,10 @@ export function sanitizeSettings(raw: unknown): Partial<PlayerSettings> {
   if (isFiniteNumber(src.mouseSensitivity)) {
     out.mouseSensitivity = clamp(src.mouseSensitivity, SENSITIVITY_MIN, SENSITIVITY_MAX);
   }
+  if (isFiniteNumber(src.touchSensitivity)) {
+    out.touchSensitivity = clamp(src.touchSensitivity, TOUCH_SENSITIVITY_MIN, TOUCH_SENSITIVITY_MAX);
+  }
+  if (typeof src.touchLeftHanded === 'boolean') out.touchLeftHanded = src.touchLeftHanded;
   if (typeof src.muted === 'boolean') out.muted = src.muted;
   if (typeof src.invertY === 'boolean') out.invertY = src.invertY;
   if (typeof src.comfortMode === 'boolean') out.comfortMode = src.comfortMode;
