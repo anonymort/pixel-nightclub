@@ -85,6 +85,51 @@ export function followOrigin(
   return { x: originX + (dx / dist) * excess, y: originY + (dy / dist) * excess };
 }
 
+export interface StickBounds {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export interface StickPoint {
+  x: number;
+  y: number;
+}
+
+/** Clamp presentation only; a narrow zone uses its midpoint. */
+export function visualStickCentre(origin: StickPoint, bounds: StickBounds, radius: number): StickPoint {
+  const clamp = (value: number, low: number, high: number) =>
+    high - low < 2 * radius
+      ? (low + high) / 2
+      : Math.min(Math.max(value, low + radius), high - radius);
+  return {
+    x: clamp(origin.x, bounds.left, bounds.right),
+    y: clamp(origin.y, bounds.top, bounds.bottom),
+  };
+}
+
+/** The gesture begins at the actual contact, never the displaced visual centre. */
+export function startFloatingStick(x: number, y: number): StickPoint {
+  return { x, y };
+}
+
+export function moveFloatingStick(origin: StickPoint, x: number, y: number, radius: number) {
+  const next = followOrigin(origin.x, origin.y, x, y, radius);
+  return { origin: next, reading: readStick(x - next.x, y - next.y, radius) };
+}
+
+/** Only the owner may move or end a gesture. */
+export function findOwnedTouch<T extends { identifier: number }>(
+  list: ArrayLike<T>, id: number | null
+): T | null {
+  if (id === null) return null;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].identifier === id) return list[i];
+  }
+  return null;
+}
+
 /** Base radians of camera turn per CSS pixel of drag at 1.0× touch sensitivity. */
 export const TOUCH_LOOK_BASE = 0.0052;
 
