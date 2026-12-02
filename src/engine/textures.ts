@@ -494,8 +494,8 @@ function createAcousticPanelTexture(anisotropy: number): THREE.CanvasTexture {
   return finalizeTexture(canvas, anisotropy, true, true);
 }
 
-export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibrary {
-  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+export function createTextureLibrary(renderer: THREE.WebGLRenderer, maxAnisotropy = 8): TextureLibrary {
+  const anisotropy = Math.min(maxAnisotropy, renderer.capabilities.getMaxAnisotropy());
   const { asphalt, asphaltRoughness } = createAsphaltTextures(anisotropy);
   const sidewalk = createSidewalkTexture(anisotropy);
   const { brick, brickBump } = createBrickTextures(anisotropy);

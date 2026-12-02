@@ -24,6 +24,8 @@ export interface PlayerSettings {
   invertY: boolean;
   comfortMode: boolean;
   highQuality: boolean;
+  /** Independent opt-in to bloom on phones; desktop preferences do not override it. */
+  mobileHighQuality?: boolean;
   /** Drag-to-look speed for the on-screen touch controls, separate from the mouse. */
   touchSensitivity: number;
   /** Mirror the touch layout: joystick on the right, look and buttons on the left. */
@@ -61,6 +63,7 @@ export function sanitizeSettings(raw: unknown): Partial<PlayerSettings> {
   if (typeof src.invertY === 'boolean') out.invertY = src.invertY;
   if (typeof src.comfortMode === 'boolean') out.comfortMode = src.comfortMode;
   if (typeof src.highQuality === 'boolean') out.highQuality = src.highQuality;
+  if (typeof src.mobileHighQuality === 'boolean') out.mobileHighQuality = src.mobileHighQuality;
 
   return out;
 }
