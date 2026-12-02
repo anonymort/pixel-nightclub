@@ -175,6 +175,7 @@ export class ClubUI {
 
   private readonly callbacks: UICallbacks;
   private entered = false;
+  private lastInteractPrompt: string | null | undefined;
   private paparazziIsGameOver = false;
   private activeToasts: ActiveToast[] = [];
   private flashTimer: number | null = null;
@@ -1334,6 +1335,8 @@ export class ClubUI {
 
   // ---------- STANDARD HUD CONTROLS ----------
   setInteractPrompt(label: string | null): void {
+    if (label === this.lastInteractPrompt) return;
+    this.lastInteractPrompt = label;
     this.setTouchInteractTarget(label);
     if (label) {
       this.interactLabelEl.textContent = label;
@@ -1796,8 +1799,9 @@ export class ClubUI {
   }
 
   updateAudioHUD(audio: AudioReactiveState): void {
-    this.trackNameEl.textContent = audio.trackName;
-    this.bpmEl.textContent = `${audio.bpm} BPM`;
+    if (this.trackNameEl.textContent !== audio.trackName) this.trackNameEl.textContent = audio.trackName;
+    const bpm = `${audio.bpm} BPM`;
+    if (this.bpmEl.textContent !== bpm) this.bpmEl.textContent = bpm;
 
     const zoneLabel =
       audio.acousticZone === 'interior'

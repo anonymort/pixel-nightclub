@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 import { createTextureLibrary } from './engine/textures';
+import { AdaptiveResolution, MobileFramePacer, renderRatioLimit } from './engine/renderPerformance';
 import { PlayerController } from './engine/player';
 import { ClubUI } from './engine/ui';
 import { getBrowserStorage, loadSettings, saveSettings } from './engine/settings';
@@ -194,6 +195,10 @@ declare global {
         npcCount: number;
         fps: number;
         bloomEnabled: boolean;
+        renderPixelRatio: number;
+        mobileRendering: boolean;
+        drawCalls: number;
+        triangles: number;
       };
     };
   }
@@ -231,18 +236,30 @@ function bootstrap(): void {
   const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
   const hudRoot = document.getElementById('hud-root') as HTMLElement;
 
+  // Coarse-primary-pointer devices use a sustained mobile GPU budget. No UA sniffing.
+  const mobileRendering = window.matchMedia('(pointer: coarse)').matches;
+  document.documentElement.classList.toggle('vp-mobile-render', mobileRendering);
+  const settingsStorage = getBrowserStorage();
+  const savedSettings = loadSettings(settingsStorage);
+  let highQuality = mobileRendering
+    ? savedSettings.mobileHighQuality ?? false
+    : savedSettings.highQuality ?? true;
+  const ratioLimit = () => renderRatioLimit(mobileRendering, highQuality, window.devicePixelRatio || 1);
+  const adaptiveResolution = new AdaptiveResolution(ratioLimit());
+  const mobilePacer = new MobileFramePacer();
+
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: !mobileRendering,
     powerPreference: 'high-performance',
   });
-  const initialPixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+  const initialPixelRatio = adaptiveResolution.ratio;
   renderer.setPixelRatio(initialPixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.18;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !mobileRendering;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
@@ -264,7 +281,7 @@ function bootstrap(): void {
     Math.max(1, Math.floor(window.innerHeight * initialPixelRatio)),
     {
       type: THREE.HalfFloatType,
-      samples: 4,
+      samples: mobileRendering ? 0 : 4,
     }
   );
   const composer = new EffectComposer(renderer, msaaTarget);
@@ -289,7 +306,21 @@ function bootstrap(): void {
   composer.addPass(intoxicationPass.pass);
   composer.addPass(outputPass);
 
-  let highQuality = true;
+  const sizeMobileBloom = (): void => {
+    if (!mobileRendering) return;
+    bloomPass.setSize(
+      Math.max(1, Math.floor(window.innerWidth * adaptiveResolution.ratio * 0.5)),
+      Math.max(1, Math.floor(window.innerHeight * adaptiveResolution.ratio * 0.5))
+    );
+  };
+  sizeMobileBloom();
+  bloomPass.enabled = highQuality;
+  const applyRenderRatio = (ratio: number): void => {
+    if (renderer.getPixelRatio() === ratio) return;
+    renderer.setPixelRatio(ratio);
+    composer.setPixelRatio(ratio);
+    sizeMobileBloom();
+  };
   let vipAccess = false;
   let wasPointerLocked = false;
   let hasEnteredClub = false;
@@ -351,7 +382,7 @@ function bootstrap(): void {
   let opponentKoPaparazziTimer = -1;
 
   // Build procedural textures & all simulation modules
-  const textures = createTextureLibrary(renderer);
+  const textures = createTextureLibrary(renderer, mobileRendering ? 2 : 8);
   let paparazziStudio: PaparazziStudio | null = null;
   const getPaparazziStudio = (): PaparazziStudio => {
     if (!paparazziStudio) {
@@ -1219,20 +1250,17 @@ function bootstrap(): void {
     }
   };
 
-  const settingsStorage = getBrowserStorage();
-
   const applyQuality = (high: boolean): void => {
     highQuality = high;
     bloomPass.enabled = highQuality;
-    const pr = highQuality ? Math.min(window.devicePixelRatio || 1, 1.75) : 1;
-    renderer.setPixelRatio(pr);
-    composer.setPixelRatio(pr);
+    adaptiveResolution.reset(ratioLimit());
+    applyRenderRatio(adaptiveResolution.ratio);
     ui.setQualityState(highQuality);
   };
 
   const toggleQuality = (): boolean => {
     applyQuality(!highQuality);
-    saveSettings(settingsStorage, { highQuality });
+    saveSettings(settingsStorage, mobileRendering ? { mobileHighQuality: highQuality } : { highQuality });
     ui.showToast(
       highQuality ? 'Graphics: High (Neon Bloom On)' : 'Graphics: Performance (Bloom Off)',
       3200
@@ -1359,7 +1387,6 @@ function bootstrap(): void {
 
   // Restore saved settings. Anything never changed keeps its default, so Comfort Mode
   // still follows prefers-reduced-motion until the player picks explicitly.
-  const savedSettings = loadSettings(settingsStorage);
   if (savedSettings.volume !== undefined) audio.setVolume(savedSettings.volume);
   if (savedSettings.muted !== undefined) audio.setMuted(savedSettings.muted);
   if (savedSettings.mouseSensitivity !== undefined) {
@@ -1371,9 +1398,6 @@ function bootstrap(): void {
     player.setTouchSensitivity(savedSettings.touchSensitivity);
   }
   if (savedSettings.touchLeftHanded !== undefined) touchLeftHanded = savedSettings.touchLeftHanded;
-  if (savedSettings.highQuality !== undefined && savedSettings.highQuality !== highQuality) {
-    applyQuality(savedSettings.highQuality);
-  }
 
   // Restore lifetime progress (MAT-825): arcade best, unlocked bonus track, last outfit.
   // Tonight's stamps and items still start fresh, as before.
@@ -1476,7 +1500,8 @@ function bootstrap(): void {
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     composer.setSize(w, h);
-    bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    if (mobileRendering) sizeMobileBloom();
+    else bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
     intoxicationPass.setAspect(w / Math.max(1, h));
   };
   window.addEventListener('resize', onResize);
@@ -1637,6 +1662,10 @@ function bootstrap(): void {
         npcCount: npcs.npcCount,
         fps: Math.round(currentFps),
         bloomEnabled: highQuality,
+        renderPixelRatio: renderer.getPixelRatio(),
+        mobileRendering,
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
       }),
     };
   }
@@ -1647,9 +1676,19 @@ function bootstrap(): void {
   const backroomsFogColor = new THREE.Color(0x0c0812);
   let lastTime = performance.now();
   let animFrameId = 0;
+  let nextAudioHudUpdate = 0;
 
   const tick = (now: number): void => {
     animFrameId = requestAnimationFrame(tick);
+    if (mobileRendering) {
+      if (document.hidden) {
+        lastTime = now;
+        mobilePacer.reset();
+        adaptiveResolution.clearSamples();
+        return;
+      }
+      if (!mobilePacer.shouldRun(now)) return;
+    }
 
     const rawDt = (now - lastTime) / 1000;
     lastTime = now;
@@ -1666,6 +1705,14 @@ function bootstrap(): void {
       ui.isKoModalOpen() ||
       gameEnded;
     const simDt = isModalFreeze ? 0 : frameDt;
+    if (mobileRendering) {
+      if (ui.isEntered() && !isModalFreeze) {
+        const ratio = adaptiveResolution.sample(rawDt);
+        if (ratio !== undefined) applyRenderRatio(ratio);
+      } else {
+        adaptiveResolution.clearSamples();
+      }
+    }
 
     elapsed += simDt;
     updateClosingTime(frameDt);
@@ -2081,16 +2128,21 @@ function bootstrap(): void {
       combat.koDazeLevel
     );
 
-    // Update live HUD
-    ui.updateAudioHUD(latestAudioState);
+    // Visual audio meters need not cause DOM layout work at the simulation rate on phones.
+    if (!mobileRendering || now >= nextAudioHudUpdate) {
+      ui.updateAudioHUD(latestAudioState);
+      nextAudioHudUpdate = now + 100;
+    }
 
     // Render: use EffectComposer whenever bloom, intoxication, blink, visor, or KO daze is active
-    const needsPost =
-      highQuality ||
+    const needsIntoxication =
       intoxState.level >= 0.005 ||
       blink >= 0.005 ||
       visorStrength >= 0.005 ||
       combat.koDazeLevel >= 0.005;
+    const needsPost = highQuality || needsIntoxication;
+    // Skip the full-screen copy when no intoxication/visor/KO effect is active.
+    intoxicationPass.pass.enabled = needsIntoxication;
     bloomPass.enabled = highQuality;
     if (needsPost) {
       composer.render();

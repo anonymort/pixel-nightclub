@@ -2262,3 +2262,11 @@ body,
 .vp-danger-btn {
   border-color: rgba(255, 120, 140, 0.5);
 }
+
+/* On tile-based mobile GPUs, repeatedly blurring the animated 3D scene behind
+   HUD panels is expensive. Preserve their translucent fills and borders. */
+html.vp-mobile-render #hud-root,
+html.vp-mobile-render #hud-root * {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
