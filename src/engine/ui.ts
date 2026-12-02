@@ -10,7 +10,7 @@ import type {
   PlayerLoadout,
 } from '../types';
 import type { PaparazziSnapshot } from './paparazzi';
-import { followOrigin, readStick } from './touchInput';
+import { findOwnedTouch, moveFloatingStick, startFloatingStick, visualStickCentre } from './touchInput';
 
 export interface UICallbacks {
   onEnter: () => void;
@@ -171,6 +171,7 @@ export class ClubUI {
   private readonly koSummaryEl: HTMLElement;
   private readonly koSaveEl: HTMLAnchorElement;
   private readonly touchControlsEl: HTMLElement;
+  private resetTouchGestures: () => void = () => {};
 
   private readonly callbacks: UICallbacks;
   private entered = false;
@@ -844,14 +845,14 @@ export class ClubUI {
 
     // ---- Floating joystick: appears wherever the thumb lands in the move zone ----
     let stickPointer: number | null = null;
-    let originX = 0;
-    let originY = 0;
+    let origin = startFloatingStick(0, 0);
     const stickRadius = () => Math.max(36, stick.offsetWidth * 0.5);
 
     const placeStick = (x: number, y: number) => {
       const zone = moveZone.getBoundingClientRect();
-      stick.style.left = `${x - zone.left}px`;
-      stick.style.top = `${y - zone.top}px`;
+      const centre = visualStickCentre({ x, y }, zone, stickRadius());
+      stick.style.left = `${centre.x - zone.left}px`;
+      stick.style.top = `${centre.y - zone.top}px`;
     };
     const releaseStick = () => {
       stickPointer = null;
@@ -864,13 +865,10 @@ export class ClubUI {
     };
     const updateStick = (x: number, y: number) => {
       const r = stickRadius();
-      const o = followOrigin(originX, originY, x, y, r);
-      if (o.x !== originX || o.y !== originY) {
-        originX = o.x;
-        originY = o.y;
-        placeStick(originX, originY);
-      }
-      const reading = readStick(x - originX, y - originY, r);
+      const frame = moveFloatingStick(origin, x, y, r);
+      origin = frame.origin;
+      placeStick(origin.x, origin.y);
+      const reading = frame.reading;
       knob.style.transform = `translate(calc(-50% + ${reading.knobX}px), calc(-50% + ${reading.knobY}px))`;
       stick.classList.toggle('sprint', reading.sprint);
       this.callbacks.onTouchMove(reading.x, reading.y, reading.sprint);
@@ -879,14 +877,6 @@ export class ClubUI {
     // Touch Events (not Pointer Events): each finger keeps its own identifier and
     // touchmove keeps arriving at the element the finger started on, which makes
     // two-thumb play (move + look) reliable on iOS Safari and Android Chrome alike.
-    const findTouch = (list: TouchList, id: number | null): Touch | null => {
-      if (id === null) return null;
-      for (let i = 0; i < list.length; i++) {
-        if (list[i].identifier === id) return list[i];
-      }
-      return null;
-    };
-
     moveZone.addEventListener(
       'touchstart',
       (e: TouchEvent) => {
@@ -895,13 +885,9 @@ export class ClubUI {
         const t = e.changedTouches[0];
         if (!t) return;
         stickPointer = t.identifier;
-        // Keep the whole stick on screen when the thumb lands near an edge.
-        const r = stickRadius();
-        const zone = moveZone.getBoundingClientRect();
-        originX = Math.min(Math.max(t.clientX, zone.left + r), zone.right - r);
-        originY = Math.min(Math.max(t.clientY, zone.top + r), zone.bottom - r);
+        // Movement starts at the finger; visual clamping must never affect input.
+        origin = startFloatingStick(t.clientX, t.clientY);
         stick.classList.remove('idle');
-        placeStick(originX, originY);
         updateStick(t.clientX, t.clientY);
       },
       { passive: false }
@@ -909,7 +895,7 @@ export class ClubUI {
     moveZone.addEventListener(
       'touchmove',
       (e: TouchEvent) => {
-        const t = findTouch(e.changedTouches, stickPointer);
+        const t = findOwnedTouch(e.changedTouches, stickPointer);
         if (!t) return;
         e.preventDefault();
         updateStick(t.clientX, t.clientY);
@@ -917,7 +903,7 @@ export class ClubUI {
       { passive: false }
     );
     const endStick = (e: TouchEvent) => {
-      if (findTouch(e.changedTouches, stickPointer)) releaseStick();
+      if (findOwnedTouch(e.changedTouches, stickPointer)) releaseStick();
     };
     moveZone.addEventListener('touchend', endStick);
     moveZone.addEventListener('touchcancel', endStick);
@@ -943,7 +929,7 @@ export class ClubUI {
     lookZone.addEventListener(
       'touchmove',
       (e: TouchEvent) => {
-        const t = findTouch(e.changedTouches, lookPointer);
+        const t = findOwnedTouch(e.changedTouches, lookPointer);
         if (!t) return;
         e.preventDefault();
         this.callbacks.onTouchLook(t.clientX - lastX, t.clientY - lastY);
@@ -953,10 +939,19 @@ export class ClubUI {
       { passive: false }
     );
     const endLook = (e: TouchEvent) => {
-      if (findTouch(e.changedTouches, lookPointer)) lookPointer = null;
+      if (findOwnedTouch(e.changedTouches, lookPointer)) lookPointer = null;
     };
     lookZone.addEventListener('touchend', endLook);
     lookZone.addEventListener('touchcancel', endLook);
+
+    this.resetTouchGestures = () => {
+      if (stickPointer !== null) releaseStick();
+      lookPointer = null;
+    };
+    window.addEventListener('blur', () => this.resetTouchGestures());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.resetTouchGestures();
+    });
 
     // ---- Buttons ----
     const onTap = (id: string, fn: () => void) => {
@@ -1009,7 +1004,7 @@ export class ClubUI {
       { passive: false }
     );
     const endGuard = (e: TouchEvent) => {
-      if (!findTouch(e.changedTouches, guardTouch)) return;
+      if (!findOwnedTouch(e.changedTouches, guardTouch)) return;
       guardTouch = null;
       setGuard(false);
     };
@@ -1039,7 +1034,9 @@ export class ClubUI {
 
   /** Mirror the touch layout for left-handed play. */
   setTouchLeftHanded(leftHanded: boolean): void {
-    this.touchControlsEl.dataset.hand = leftHanded ? 'left' : 'right';
+    const hand = leftHanded ? 'left' : 'right';
+    if (this.touchControlsEl.dataset.hand !== hand) this.resetTouchGestures();
+    this.touchControlsEl.dataset.hand = hand;
     this.hudEl.classList.toggle('touch-left-handed', leftHanded);
     const btn = this.root.querySelector('#vp-touch-hand-btn') as HTMLButtonElement | null;
     if (btn) {
@@ -1061,6 +1058,7 @@ export class ClubUI {
 
   setPauseVisible(visible: boolean): void {
     if (!this.entered || this.isGameOverOpen()) return;
+    if (visible) this.resetTouchGestures();
     this.pauseEl.classList.toggle('visible', visible);
   }
 
