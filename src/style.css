@@ -1592,13 +1592,24 @@ body,
   font-size: 12.5px;
 }
 
-/* ---------- OPTIONAL TOUCH CONTROLS (COARSE POINTER DEVICES) ---------- */
+/* ---------- TOUCH CONTROLS (COARSE POINTER DEVICES) ----------
+ * Left side: floating joystick (appears where the thumb lands; push to the rim to sprint).
+ * Right side: drag anywhere to look, with an arc of action buttons around a big Use button.
+ * data-hand="left" mirrors everything for left-handed play.
+ * The container is not positioned so its fixed children layer with the rest of the HUD:
+ * the drag zones sit under the top-left HUD (stamp card) and the buttons sit above it.
+ */
+:root {
+  --vp-safe-top: env(safe-area-inset-top, 0px);
+  --vp-safe-right: env(safe-area-inset-right, 0px);
+  --vp-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --vp-safe-left: env(safe-area-inset-left, 0px);
+}
+
 .vp-touch-controls {
   display: none;
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 16;
+  --s: 1;
+  --edge: 18px;
 }
 
 @media (pointer: coarse) {
@@ -1611,78 +1622,307 @@ body,
   }
 }
 
-.vp-touch-stick {
+.vp-touch-controls.active.forced {
+  display: block;
+}
+
+/* Pause-menu touch settings: hidden unless the device has a touch screen */
+@media not all and (any-pointer: coarse) {
+  #hud-root:not(.vp-touch-forced) .vp-touch-only {
+    display: none;
+  }
+}
+
+.vp-touch-controls,
+.vp-touch-controls * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Drag zones */
+.vp-touch-move-zone,
+.vp-touch-look-zone {
   position: fixed;
-  left: 22px;
-  bottom: 98px;
-  width: 108px;
-  height: 108px;
-  border-radius: 50%;
-  background: rgba(10, 8, 24, 0.52);
-  border: 1.5px solid rgba(0, 229, 255, 0.4);
-  backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  top: calc(var(--vp-safe-top) + 64px);
+  bottom: 0;
   pointer-events: auto;
   touch-action: none;
+  z-index: 11;
+}
+
+.vp-touch-move-zone {
+  left: 0;
+  width: 44%;
+}
+
+.vp-touch-look-zone {
+  right: 0;
+  width: 56%;
+}
+
+.vp-touch-controls[data-hand='left'] .vp-touch-move-zone {
+  left: auto;
+  right: 0;
+}
+
+.vp-touch-controls[data-hand='left'] .vp-touch-look-zone {
+  right: auto;
+  left: 0;
+}
+
+.vp-touch-look-hint {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  font-family: 'Orbitron', sans-serif;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+
+.vp-touch-look-hint.used {
+  opacity: 0;
+}
+
+/* Floating joystick */
+.vp-touch-stick {
+  position: absolute;
+  width: calc(124px * var(--s));
+  height: calc(124px * var(--s));
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(10, 8, 24, 0.5);
+  border: 2px solid rgba(0, 229, 255, 0.45);
+  box-shadow: inset 0 0 0 calc(12px * var(--s)) rgba(0, 229, 255, 0.05);
+  pointer-events: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.2s ease;
+}
+
+/* Resting position, shown faintly so players know where to put a thumb */
+.vp-touch-stick.idle {
+  left: calc(var(--vp-safe-left) + var(--edge) + 62px * var(--s));
+  top: calc(100% - var(--vp-safe-bottom) - var(--edge) - 62px * var(--s));
+  opacity: 0.55;
+}
+
+.vp-touch-controls[data-hand='left'] .vp-touch-stick.idle {
+  left: calc(100% - var(--vp-safe-right) - var(--edge) - 62px * var(--s));
+}
+
+.vp-touch-stick.sprint {
+  border-color: var(--neon-pink);
+  box-shadow: 0 0 18px rgba(255, 42, 157, 0.45), inset 0 0 0 calc(12px * var(--s)) rgba(255, 42, 157, 0.08);
 }
 
 .vp-touch-knob {
-  width: 44px;
-  height: 44px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(52px * var(--s));
+  height: calc(52px * var(--s));
+  transform: translate(-50%, -50%);
   border-radius: 50%;
   background: linear-gradient(135deg, var(--neon-cyan), var(--neon-pink));
   box-shadow: 0 0 16px rgba(0, 229, 255, 0.55);
 }
 
-.vp-touch-look {
+/* Map and pause, top corner away from the stamp card */
+.vp-touch-utility {
   position: fixed;
-  right: 22px;
-  bottom: 168px;
-  width: 124px;
-  height: 92px;
-  border-radius: 18px;
-  background: rgba(10, 8, 24, 0.36);
-  border: 1px dashed rgba(255, 255, 255, 0.25);
+  top: calc(var(--vp-safe-top) + 12px);
+  right: calc(var(--vp-safe-right) + 12px);
   display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: 'Orbitron', sans-serif;
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  color: rgba(255, 255, 255, 0.55);
-  pointer-events: auto;
-  touch-action: none;
-}
-
-.vp-touch-actions {
-  position: fixed;
-  right: 22px;
-  bottom: 98px;
-  display: flex;
+  flex-direction: column;
   gap: 8px;
   pointer-events: auto;
+  z-index: 17;
 }
 
-.vp-touch-btn {
-  min-width: 46px;
-  height: 46px;
-  padding: 0 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+.vp-touch-util-btn {
+  min-width: 48px;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
   background: rgba(12, 10, 26, 0.78);
   color: #ffffff;
   font-family: 'Orbitron', sans-serif;
   font-size: 11px;
   font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  touch-action: manipulation;
   cursor: pointer;
 }
 
-.vp-touch-btn.primary {
-  background: linear-gradient(135deg, var(--neon-cyan), var(--neon-violet));
-  color: #05040c;
+/* Action arc. Each satellite is placed by its centre offset (--x, --y) from the Use button. */
+.vp-touch-actions {
+  pointer-events: none;
+}
+
+.vp-touch-btn {
+  --size: 56px;
+  --x: 0px;
+  --y: 0px;
+  position: fixed;
+  right: calc(var(--vp-safe-right) + var(--edge) + (38px + var(--x)) * var(--s) - var(--size) * var(--s) / 2);
+  bottom: calc(var(--vp-safe-bottom) + var(--edge) + (38px + var(--y)) * var(--s) - var(--size) * var(--s) / 2);
+  width: calc(var(--size) * var(--s));
+  height: calc(var(--size) * var(--s));
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  background: rgba(12, 10, 26, 0.8);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-family: 'Orbitron', sans-serif;
+  font-size: calc(11px * var(--s));
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+  z-index: 17;
+  transition: transform 0.08s ease, background 0.15s ease, opacity 0.2s ease, border-color 0.15s ease;
+}
+
+.vp-touch-controls[data-hand='left'] .vp-touch-btn {
+  right: auto;
+  left: calc(var(--vp-safe-left) + var(--edge) + (38px + var(--x)) * var(--s) - var(--size) * var(--s) / 2);
+}
+
+.vp-touch-btn:active,
+.vp-touch-btn.pressed {
+  transform: scale(0.92);
+  background: rgba(0, 229, 255, 0.28);
   border-color: var(--neon-cyan);
+}
+
+.vp-touch-btn:focus-visible,
+.vp-touch-util-btn:focus-visible {
+  outline: 2px solid var(--neon-cyan);
+  outline-offset: 3px;
+}
+
+.vp-touch-use {
+  --size: 76px;
+  font-size: calc(13px * var(--s));
+  border-color: rgba(0, 229, 255, 0.45);
+  color: rgba(255, 255, 255, 0.75);
+}
+
+/* Lights up when something is in reach */
+.vp-touch-use.ready {
+  background: linear-gradient(135deg, var(--neon-cyan), var(--neon-violet));
+  border-color: var(--neon-cyan);
+  color: #05040c;
+  box-shadow: 0 0 22px rgba(0, 229, 255, 0.55);
+}
+
+/* Inner ring (r = 100) */
+.vp-touch-btn.slot-hit {
+  --x: 100px;
+  --y: 0px;
+}
+
+.vp-touch-btn.slot-guard {
+  --x: 71px;
+  --y: 71px;
+}
+
+.vp-touch-btn.slot-argue {
+  --x: 0px;
+  --y: 100px;
+}
+
+/* Outer ring (r = 168) */
+.vp-touch-btn.slot-dance {
+  --x: 155px;
+  --y: 64px;
+}
+
+.vp-touch-btn.slot-sip {
+  --x: 64px;
+  --y: 155px;
+}
+
+/* Contextual buttons: Guard only in a brawl, Sip only with a drink in hand */
+.vp-touch-btn.slot-guard,
+.vp-touch-btn.slot-sip {
+  display: none;
+}
+
+.vp-touch-controls.in-brawl .vp-touch-btn.slot-guard,
+.vp-touch-controls.has-drink .vp-touch-btn.slot-sip {
+  display: block;
+}
+
+.vp-touch-controls.in-combat .vp-touch-btn.slot-hit,
+.vp-touch-controls.in-combat .vp-touch-btn.slot-guard {
+  border-color: rgba(255, 42, 157, 0.7);
+  box-shadow: 0 0 14px rgba(255, 42, 157, 0.3);
+}
+
+/* Move HUD pieces that would sit under the thumbs */
+@media (pointer: coarse) {
+  .vp-hud .vp-right-dock {
+    bottom: auto;
+    top: calc(var(--vp-safe-top) + 176px);
+    right: calc(var(--vp-safe-right) + 12px);
+  }
+
+  /* Keyboard hints mean nothing on a phone */
+  .vp-stamp-toggle .vp-key,
+  .vp-combat-hints {
+    display: none;
+  }
+
+  .vp-hud .vp-now-playing {
+    display: none;
+  }
+
+  .vp-hud .vp-dance-badge {
+    bottom: auto;
+    top: calc(var(--vp-safe-top) + 128px);
+  }
+
+  .vp-top-left-stack {
+    top: calc(var(--vp-safe-top) + 12px);
+    left: calc(var(--vp-safe-left) + 12px);
+  }
+}
+
+/* Short landscape phones: shrink the controls a little */
+@media (pointer: coarse) and (max-height: 460px) {
+  .vp-touch-controls {
+    --s: 0.9;
+    --edge: 12px;
+  }
+
+  .vp-touch-move-zone,
+  .vp-touch-look-zone {
+    top: calc(var(--vp-safe-top) + 56px);
+  }
+}
+
+/* Narrow portrait phones */
+@media (pointer: coarse) and (max-width: 400px) {
+  .vp-touch-controls {
+    --s: 0.88;
+    --edge: 12px;
+  }
 }
 
 /* ---------- COMFORT MODE & REDUCED MOTION ---------- */

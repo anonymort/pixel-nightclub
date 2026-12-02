@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { touchLookDelta } from './touchInput';
 import {
   LAYOUT,
   MEZZANINE_Y,
@@ -111,6 +112,9 @@ export class PlayerController {
   // Optional mobile/touch joystick input
   private touchMoveX = 0;
   private touchMoveY = 0;
+  private touchSprint = false;
+  private touchBlocking = false;
+  private touchSensitivity = 1.0;
 
   private bobPhase = 0;
   private bobAmount = 0;
@@ -515,6 +519,7 @@ export class PlayerController {
       this.isDragging = false;
       this.touchMoveX = 0;
       this.touchMoveY = 0;
+      this.touchSprint = false;
       if (this.spaceBlocking) {
         this.spaceBlocking = false;
         this.callbacks.onBlockChange?.(this.isBlocking());
@@ -624,22 +629,35 @@ export class PlayerController {
     return this.comfortMode;
   }
 
-  setTouchMove(x: number, y: number): void {
+  setTouchMove(x: number, y: number, sprint = false): void {
     this.touchMoveX = THREE.MathUtils.clamp(x, -1, 1);
     this.touchMoveY = THREE.MathUtils.clamp(y, -1, 1);
+    this.touchSprint = sprint;
+  }
+
+  setTouchSensitivity(value: number): void {
+    this.touchSensitivity = THREE.MathUtils.clamp(value, 0.3, 2.2);
+  }
+
+  getTouchSensitivity(): number {
+    return this.touchSensitivity;
   }
 
   applyTouchLook(dx: number, dy: number): void {
     if (!this.canControl()) return;
-    const sensitivity = 0.0042 * this.mouseSensitivity;
-    const ySign = this.invertY ? -1 : 1;
-    this.yaw -= THREE.MathUtils.clamp(dx, -MAX_POINTER_DELTA, MAX_POINTER_DELTA) * sensitivity;
-    this.pitch = THREE.MathUtils.clamp(
-      this.pitch -
-        THREE.MathUtils.clamp(dy, -MAX_POINTER_DELTA, MAX_POINTER_DELTA) * sensitivity * ySign,
-      -1.42,
-      1.42
-    );
+    const intox = this.getIntoxication().level;
+    // Same progressive sluggishness as the mouse (off in Comfort Mode)
+    const sluggish = !this.comfortMode && intox > 0.55 ? 1 - (intox - 0.55) * 0.42 : 1;
+    const d = touchLookDelta(dx, dy, this.touchSensitivity, this.invertY, sluggish, MAX_POINTER_DELTA);
+    this.yaw += d.yaw;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + d.pitch, -1.42, 1.42);
+  }
+
+  /** Hold-to-guard from the on-screen Guard button (mirrors holding Space). */
+  setTouchBlocking(blocking: boolean): void {
+    if (this.touchBlocking === blocking) return;
+    this.touchBlocking = blocking;
+    this.callbacks.onBlockChange?.(this.isBlocking());
   }
 
   getFootElevation(): number {
@@ -648,8 +666,9 @@ export class PlayerController {
 
   setCombatActive(active: boolean): void {
     this.combatActive = active;
-    if (!active && (this.spaceBlocking || this.forcedBlocking)) {
+    if (!active && (this.spaceBlocking || this.forcedBlocking || this.touchBlocking)) {
       this.spaceBlocking = false;
+      this.touchBlocking = false;
       this.forcedBlocking = false;
       this.callbacks.onBlockChange?.(false);
     }
@@ -662,7 +681,7 @@ export class PlayerController {
   }
 
   isBlocking(): boolean {
-    return this.forcedBlocking || (this.combatActive && this.spaceBlocking);
+    return this.forcedBlocking || (this.combatActive && (this.spaceBlocking || this.touchBlocking));
   }
 
   triggerPunchSwing(allowImmediate = false): boolean {
@@ -697,6 +716,7 @@ export class PlayerController {
       this.isDragging = false;
       this.touchMoveX = 0;
       this.touchMoveY = 0;
+      this.touchSprint = false;
     }
   }
 
@@ -707,6 +727,7 @@ export class PlayerController {
       this.isDragging = false;
       this.touchMoveX = 0;
       this.touchMoveY = 0;
+      this.touchSprint = false;
       this.velocity.set(0, 0, 0);
     }
   }
@@ -775,6 +796,7 @@ export class PlayerController {
     this.combatActive = false;
     this.spaceBlocking = false;
     this.forcedBlocking = false;
+    this.touchBlocking = false;
     this.blockBlend = 0;
     this.punchTimer = 0;
     this.punchCooldown = 0;
@@ -788,6 +810,7 @@ export class PlayerController {
     this.isDragging = false;
     this.touchMoveX = 0;
     this.touchMoveY = 0;
+    this.touchSprint = false;
     this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
     this.teleport(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z, 0, 0);
@@ -1475,7 +1498,8 @@ export class PlayerController {
       }
     }
 
-    const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const sprinting =
+      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (activeControl && this.touchSprint);
     const sprintPenalty = intox > 0.65 ? ((intox - 0.65) / 0.35) * 1.95 : 0;
     const walkPenalty = intox * 0.55;
     const coatBoost = this.coatChecked ? 1.06 : 1.0;

@@ -27,7 +27,7 @@ A smooth 60 FPS web-based 3D first-person nightclub simulation built with **Vite
 - **5 Night Costumes, 3D Paparazzi Polaroids & 4-Frame Photo Booth Strips**
   - Selectable & mid-night swappable costumes (*Midnight Tux*, *Cyber Rave*, *Velvet Glamour*, *Street Icon*, *After-Hours Gold*) captured via a lazily initialized offscreen 3D studio onto downloadable Polaroids or 4-panel arcade photo strips.
 - **Progressive Intoxication Shader, Comfort Mode & Accessibility**
-  - Aspect-ratio-corrected linear-HDR intoxication shader (euphoric warm glow → tipsy chromatic aberration & 9-tap peripheral blur → sloshed double vision & heavy eyelid blinks), **Mouse Sensitivity**, **Invert-Y**, **Comfort Mode** (respects `prefers-reduced-motion` to disable camera roll/sway/flashes), ARIA dialog roles, responsive HUD layouts, and optional touch controls on coarse-pointer devices. Volume, mute, sensitivity, Invert-Y, Comfort Mode and bloom quality are **remembered between visits** (saved in `localStorage`; Comfort Mode keeps following `prefers-reduced-motion` until you change it).
+  - Aspect-ratio-corrected linear-HDR intoxication shader (euphoric warm glow → tipsy chromatic aberration & 9-tap peripheral blur → sloshed double vision & heavy eyelid blinks), **Mouse Sensitivity**, **Invert-Y**, **Comfort Mode** (respects `prefers-reduced-motion` to disable camera roll/sway/flashes), ARIA dialog roles, responsive HUD layouts, and touch controls on phones and tablets (floating joystick, drag-anywhere look, hold-to-guard, left-handed layout). Volume, mute, sensitivity, Invert-Y, Comfort Mode and bloom quality are **remembered between visits** (saved in `localStorage`; Comfort Mode keeps following `prefers-reduced-motion` until you change it).
 - **100% Procedural Web Audio Engine**
   - 5 club tracks (*Deep House*, *Berlin Techno*, *Synthwave Club*, *UK Garage / 2-Step*, plus unlockable *After-Hours Drum & Bass*), real 32-band FFT + musical sections (`groove`, `breakdown`, `buildup`, `drop`), Ruby Room minimal-techno layer, stereo speaker panning, door-coupled muffling across all 7 zones, and procedural SFX.
 
@@ -51,6 +51,20 @@ A smooth 60 FPS web-based 3D first-person nightclub simulation built with **Vite
 | `M` | Mute / Unmute audio |
 | `Q` | Toggle Bloom quality |
 | `Esc` | Pause Menu (freezes simulation & exposes sensitivity, Invert-Y, Comfort Mode) / Dismiss modal |
+
+### Touch controls (phones and tablets)
+
+| Control | Action |
+| --- | --- |
+| Left thumb, anywhere on the left | Floating joystick: move. Push to the rim to sprint |
+| Right thumb, drag anywhere on the right | Look around |
+| **Use** (large button) | Interact. Lights up when something is in reach |
+| **Hit** / **Argue** / **Dance** | Punch, provoke the nearest patron, toggle dancing |
+| **Guard** (hold) | Block during an argument or brawl (only shown then) |
+| **Sip** | Sip your drink (only shown while holding one) |
+| **Map** / **❚❚** (top right) | Club map / pause menu |
+
+The pause menu on touch devices adds **Touch Look Sensitivity** and a **Left-Handed** layout that mirrors the controls; both are remembered between visits. Controls stay clear of notches and home indicators.
 
 ## Getting Started
 
